@@ -128,7 +128,7 @@ class Checkpoints {
             UPDATE bc_chat_checkpoint SET version=version+1,
                 context_json=CASE WHEN ? THEN context_json ELSE ? END,expires_at=?,claim_token=NULL,claim_until=NULL
             WHERE guide_name=? AND store_id=? AND chat_id=? AND version=? AND claim_token=? AND expires_at>?
-            """,reply.type().equals("access_denied"),json.writeValueAsString(context),now+ttl,owner.guide(),owner.store().id(),id.toString(),
+            """,(reply.type().equals("access_denied") || result.preserveContext()),json.writeValueAsString(context),now+ttl,owner.guide(),owner.store().id(),id.toString(),
             input.version(),claim.token().toString(),now);
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,"任务已更新或已过期，请刷新");
         db.update("INSERT INTO bc_chat_turn (chat_id,version,message_id,question,reply_json) VALUES (?,?,?,?,?)",

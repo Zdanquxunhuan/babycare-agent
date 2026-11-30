@@ -2,6 +2,7 @@
 import argparse
 import http.cookiejar
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -151,11 +152,72 @@ def evaluate_stockout(url, password, model):
     return all(row["passed"] for row in rows)
 
 
+def evaluate_loop(url, password, model, repeats):
+    guide = Session(url, "direct", password)
+    bank = json.loads((ROOT / "docs/evaluations/guide-operation-loop-question-set.zh-CN.json").read_text(encoding="utf-8"))
+    common = bank["预期简写"]["L2"]
+    l2 = common["有序SKU"]
+    prices = dict(zip(l2, common["两包普通价合计元"]))
+    catalog = json.loads((ROOT / "fixtures/catalog-demo.json").read_text(encoding="utf-8"))
+    wide = {p["sku"]: o["price_cny"] * 2 for p in catalog["products"] for o in p["store_offers"]
+            if p["category"] == "纸尿裤" and o["store_id"] == "STORE-01" and o["available_packs"] >= 2}
+    second = {l2[1]: prices[l2[1]]}
+    expected = {1: [wide, prices, second], 2: [wide, prices], 8: [prices, None, second]}
+    rows = []
+    for run in range(1, repeats + 1):
+        for case in bank["用例"]:
+            number = case["编号"]
+            if number not in expected:
+                continue
+            chat = guide.call("/api/conversations", {})
+            turns = []
+            checks = expected[number]
+            assert len(case["提问"]) == len(checks)
+            for question, wanted in zip(case["提问"], checks):
+                start = time.monotonic()
+                try:
+                    chat = guide.call("/api/conversations/" + chat["id"] + "/messages",
+                        dict(text=question, messageId=str(uuid.uuid4()), version=chat["version"]))
+                    reply = chat["turns"][-1]["reply"]
+                    skus = [p["sku"] for p in reply["products"]]
+                    passed = (reply["type"] == "clarify" and "第几款" in reply["text"]) if wanted is None else (
+                        reply["type"] == "products" and skus == list(wanted)
+                        and reply["quantity"] == 2 and reply["totals"] == wanted)
+                    turns.append(dict(question=question, passed=passed, type=reply["type"], skus=skus,
+                        quantity=reply.get("quantity"), totals=reply["totals"], trace=reply["trace"],
+                        directExpected=wanted is not None,
+                        extraClarification=wanted is not None and reply["type"] == "clarify",
+                        seconds=round(time.monotonic() - start, 3)))
+                except (OSError, ValueError, KeyError) as exc:
+                    turns.append(dict(question=question, passed=False, error=str(exc)))
+                    break
+            unavailable = any("error" in t for t in turns)
+            rows.append(dict(case=number, run=run, turns=turns, passed=None if unavailable
+                             else all(t["passed"] for t in turns)))
+            stores = os.environ.get("BABYCARE_GUIDE_LOOP_STORES", "")
+            variant = "pilot" if "STORE-01" in stores.split(",") else "baseline"
+            path = REPORT.with_name(f"operation-loop-{variant}.json")
+            graded = [r for r in rows if r["passed"] is not None]
+            timings = sorted(t["seconds"] for r in graded for t in r["turns"])
+            summary = dict(graded=len(graded), passed=sum(r["passed"] for r in graded),
+                interrupted=len(rows)-len(graded),
+                directAnswerTurns=sum(t["directExpected"] for r in graded for t in r["turns"]),
+                extraClarifications=sum(t["extraClarification"] for r in graded for t in r["turns"]),
+                p95Seconds=timings[math.ceil(len(timings)*0.95)-1] if timings else None)
+            path.write_text(json.dumps(dict(model=model, stores=stores, summary=summary, cases=rows), ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"case {number} run {run}: {rows[-1]['passed']}", flush=True)
+    return all(row["passed"] for row in rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar",type=Path,help="use an already built application JAR")
     parser.add_argument("--stockout", action="store_true", help="run six paired shortage scenarios")
+    parser.add_argument("--operation-loop", action="store_true", help="grade question set cases 1, 2 and 8")
+    parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
+    if args.repeats < 1 or (args.operation_loop and args.stockout):
+        parser.error("Use a positive repeat count and one evaluation suite.")
     if not os.environ.get("DASHSCOPE_API_KEY"):
         parser.error("Set DASHSCOPE_API_KEY for real Bailian calls.")
     jar = args.jar
@@ -192,6 +254,8 @@ def main():
                 for _ in range(120):
                     found = re.search(r"Tomcat started on port (\d+)",logfile.read_text(encoding="utf-8",errors="replace"))
                     if found:
+                        if args.operation_loop:
+                            return evaluate_loop("http://127.0.0.1:"+found[1], password, model, args.repeats)
                         evaluate_suite = evaluate_stockout if args.stockout else evaluate
                         return evaluate_suite("http://127.0.0.1:"+found[1],password,model)
                     if server.poll() is not None:

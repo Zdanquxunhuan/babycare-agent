@@ -101,7 +101,11 @@ public class Guide {
      *               follow-up context is lost.
      * @param reply  本轮回复 / this turn's reply
      */
-    public record Result(Filter filter, Reply reply) {}
+    public record Result(Filter filter, Reply reply, boolean preserveContext) {
+        public Result(Filter filter, Reply reply) {
+            this(filter,reply,false);
+        }
+    }
     /** 商品目录；同时负责门店范围校验与品牌词表。/ Product catalog; also enforces store scoping and brand vocabulary. */
     private final Catalog catalog;
     /** 已审核资料的检索与可见性判断 / approved-source search and visibility checks. */
@@ -111,6 +115,7 @@ public class Guide {
     /** 已知购买包数时执行价格/库存核验循环 / runs the price/stock verification loop when a pack count is known. */
     private final PurchasePlanner purchases;
     private final StoreStockMode stockMode;
+    private final GuideOperationLoop loop;
 
     /**
      * 构造器注入依赖 / Constructor injection of collaborators.
@@ -120,12 +125,13 @@ public class Guide {
      * @param model     语言模型 / the language model
      * @param purchases 购买规划器 / the purchase planner
      */
-    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode) {
+    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode, GuideOperationLoop loop) {
         this.catalog = catalog;
         this.knowledge = knowledge;
         this.model = model;
         this.purchases = purchases;
         this.stockMode = stockMode;
+        this.loop = loop;
     }
 
     /**
@@ -159,7 +165,9 @@ public class Guide {
         if (StoreSecurity.mentionsOtherStore(store, question)) return denied(previous);
         // 从目录词表里找出问题提到的品牌，稍后用于“要查还是排除”的消歧。 / Collect brand names from the catalog vocabulary; used later to disambiguate include vs exclude.
         var mentioned = catalog.mentionedBrands(store,question);
-        var plan = model.interpret(question, store.id(), context, mentioned);
+        long deadline = loop.deadline(store);
+        var plan = deadline == Long.MAX_VALUE ? model.interpret(question, store.id(), context, mentioned)
+            : model.interpret(question, store.id(), context, mentioned, GuideOperationLoop.remaining(deadline));
         // 模型只解析意图与槽位；空意图说明输出不可用，交给前端提示重试。/ The model only extracts intent and slots; a null intent is unusable output, so fail fast.
         if (plan.intent() == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "模型输出无效");
         if (plan.intent() == LanguageModel.Intent.RISK) return risk(previous);
@@ -174,7 +182,7 @@ public class Guide {
             return new Result(previous,hit.map(e -> new Reply("knowledge",e.excerpt(),List.of(),List.of(e)))
                 .orElseGet(() -> Reply.message("no_evidence","现有审核资料不足以回答这个问题。")));
         }
-        var product = answerProduct(question,store,context,mentioned,plan);
+        var product = answerProduct(question,store,context,mentioned,plan,deadline);
         if (plan.intent() != LanguageModel.Intent.PRODUCT_POLICY) return product;
 
         String clause = plan.policyQuestion();
@@ -197,7 +205,7 @@ public class Guide {
     }
 
     private Result answerProduct(String question,Store store,LanguageModel.Context context,
-                                 Set<String> mentioned,LanguageModel.Plan plan) {
+                                 Set<String> mentioned,LanguageModel.Plan plan,long deadline) {
         Filter previous = context.conditions();
         // 意图不清或混购需求先追问目标商品，不进行任何检索。/ Ask for the target product when the intent is unclear or the basket mixes SKUs.
         if (plan.intent() == LanguageModel.Intent.OTHER)
@@ -212,6 +220,11 @@ public class Guide {
         // 合并历史条件与本轮槽位；即使后面追问，也要把部分条件带下去。/ Merge history with this turn's slots and carry partial conditions into clarifications.
         boolean review = plan.intent() == LanguageModel.Intent.REVIEW;
         var conditions = review ? previous : merge(previous,plan,question);
+        if (deadline != Long.MAX_VALUE && plan.intent() == LanguageModel.Intent.PRODUCT
+                && conditions.brandChoice() == null && previous.brandChoice() == null) {
+            return loop.run(question, store, context, plan, conditions, deadline,
+                filter -> queryProducts(question, store, mentioned, plan, filter, deadline));
+        }
         var reference = reference(question,plan.reference(),mentioned,
             context.displayedSkus().isEmpty() && plan.brandChoice()!=null && plan.category()!=null && plan.size()!=null);
         String selected = previous.selectedSku();
@@ -255,11 +268,20 @@ public class Guide {
             filter = new Filter(item.category(),item.size(),filter.budget(),true,Set.of(item.brand()),filter.excluded(),
                 filter.quantity(),filter.totalBudget(),filter.pendingBudget(),filter.promotions(),selected,plan.brandChoice());
         }
+        return queryProducts(question, store, mentioned, plan, filter, Long.MAX_VALUE);
+    }
+
+    private Result queryProducts(String question, Store store, Set<String> mentioned, LanguageModel.Plan plan,
+                                 Filter filter, long deadline) {
         if (stockMode.isPaused(store.id())) return manualStock(filter);
         var unresolved = new LinkedHashSet<>(mentioned);
         unresolved.removeAll(filter.brands());
         unresolved.removeAll(filter.excluded());
         if (plan.allow()!=null) unresolved.removeAll(plan.allow());
+        if (deadline != Long.MAX_VALUE && filter.selectedSku()!=null && !unresolved.isEmpty()) {
+            // A brand can identify a displayed row without creating a persistent brand preference.
+            catalog.listedProduct(store, filter.selectedSku()).ifPresent(row -> unresolved.remove(row.brand()));
+        }
         // 问题里提到、但既没被确认查询也没被确认排除的品牌 → 必须追问。/ Brands mentioned but neither included nor excluded require an explicit answer.
         if (!unresolved.isEmpty())
             return new Result(filter,Reply.message("clarify","请确认要查询还是排除品牌“" + String.join("、",unresolved) + "”？"));
@@ -286,14 +308,15 @@ public class Guide {
             }
             if (filter.quantity()!=null) {
                 // 已知包数：先做价格/库存核验，再给出可购买结论。/ With a known pack count, verify price and stock before claiming availability.
-                var reply = purchases.run(store, filter);
+                var reply = deadline == Long.MAX_VALUE ? purchases.run(store, filter)
+                    : purchases.verify(store, filter, deadline);
                 if (!reply.products().isEmpty())
                     reply = new Reply(reply.type(),describeMissing(reply.text(),missing),reply.products(),
                         reply.citations(),reply.quantity(),reply.totals(),reply.trace(),reply.quotes());
                 return new Result(filter,reply);
             }
             // 未指定包数：只做轻量筛选（品类/尺码/品牌/预算/在库）。/ No pack count: lightweight filtering only (category/size/brand/budget/stock).
-            var rows = catalog.query(store, store.id(), filter);
+            var rows = catalog.query(store, store.id(), filter, GuideOperationLoop.remaining(deadline));
             if (rows.isEmpty()) return new Result(filter,Reply.message("empty","本店没有符合当前条件的商品。要调整预算或品牌吗？"));
             String message = "本店有 " + rows.size() + " 款商品符合当前筛选条件。";
             return new Result(filter,new Reply("products",describeMissing(message,missing),rows,List.of()));
@@ -309,7 +332,7 @@ public class Guide {
     }
 
     // Check explicit ordinals against the wording even if the model drops or changes the position.
-    private static LanguageModel.Reference reference(String question, LanguageModel.Reference parsed, Set<String> brands, boolean namedStockoutRequest) {
+    static LanguageModel.Reference reference(String question, LanguageModel.Reference parsed, Set<String> brands, boolean namedStockoutRequest) {
         var match = POSITION.matcher(question);
         if (match.find()) {
             String number = java.text.Normalizer.normalize(match.group(1), java.text.Normalizer.Form.NFKC);
@@ -350,7 +373,7 @@ public class Guide {
         return 0;
     }
 
-    private static Result clarifySelection(Filter previous, int count,boolean review) {
+    static Result clarifySelection(Filter previous, int count,boolean review) {
         String prompt = count==0 ? "当前没有可定位的商品列表，请先列出本店商品。"
             : "请确认是列表中的第几款，可选第 1 至 " + count + " 款。";
         return new Result(previous,Reply.message("clarify",review ? "售后复核需要定位商品。"+prompt : prompt));

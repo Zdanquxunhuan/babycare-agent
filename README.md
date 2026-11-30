@@ -180,6 +180,22 @@ Remove-Item target/stock-slow.flag
 
 已选中商品或列表只有一款时可以问“这款”；多款且尚未选中时会请导购指出序号。重新列出的结果更新候选顺序。跨轮只记录 SKU 顺序、选中款和购买条件，展示过的价格、库存和活动结果留作历史，续问时从本店工具重新核验。升级前创建的检查点缺少候选顺序时，导购可重新列出商品。
 
+## 按门店试用导购操作循环
+
+试点覆盖本店商品列表筛选和已展示商品核验。在项目 JDK 21 下重新打包，在启动服务的 PowerShell 中启用模拟直营店。启动脚本沿用前文的本机百炼密钥配置。
+
+```powershell
+.\mvnw.cmd package
+$env:BABYCARE_GUIDE_LOOP_STORES = "STORE-01"
+.\start-demo.ps1
+```
+
+用 `direct` 登录，在同一个新会话问「买两包纸尿裤」「要 L 码的」「第二款呢？」。模拟 POS 普通价的预期为 22 款 → 4 款 → 绒朵两包 238 元。展开核验步骤可以看到模型请求的工具、请求编号、工具观察及最终呈现方式。清空门店变量后重启即可回到固定流程。
+
+`scripts/eval-guide.py --operation-loop` 从题集读取第 1、2、8 题，在隔离门店逐轮核对有序 SKU、包数及合计，每题默认重复三次。分别清空门店变量和设置为 `STORE-01` 后运行 `python scripts/eval-guide.py --operation-loop`，对照 `target/operation-loop-baseline.json` 与 `target/operation-loop-pilot.json`。请求中断单列，报告内有整段成功数、多余追问数、应直接回答轮数及已评分轮次 P95。
+
+`GuideOperationLoopTests` 通过登录后的 HTTP 入口和本地百炼协议替身验证错误选款、旧检查点和库存变化。要实测百炼收到错误观察后如何决策，设置有效的 `DASHSCOPE_API_KEY` 及 `$env:BABYCARE_LIVE_LOOP = "1"`，运行 `.\mvnw.cmd "-Dtest=LiveGuideOperationLoopTests" test`。第 19 题仅注入第二轮的第一个错误动作，后续请求交给真实模型。第 13 题从有 22 个历史 SKU 的旧检查点恢复。两题各运行三次。
+
 ## 同一轮核价与查售后
 
 1. 运营将 `fixtures/policies/returns-v2.md` 导入为直营店可见政策并发布。用 `direct` 新建对话，问“本店有哪些 L 码纸尿裤？只看芽禾和绒朵。”

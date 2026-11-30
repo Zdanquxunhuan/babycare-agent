@@ -87,6 +87,15 @@ public class Catalog {
         return scopedRows(store,store.id()).stream().filter(row -> row.sku().equals(sku)).findFirst();
     }
 
+    public Map<String,Offer> displayedProducts(StoreSecurity.Store store, List<String> displayed) {
+        var allowed = Set.copyOf(displayed);
+        var rows = new HashMap<String,Offer>();
+        for (var row : scopedRows(store,store.id())) {
+            if (allowed.contains(row.sku())) rows.put(row.sku(),row);
+        }
+        return rows;
+    }
+
     public List<String> search(StoreSecurity.Store store, Filter filter) {
         return scopedRows(store, store.id()).stream().filter(filter::matchesProduct).map(Offer::sku).toList();
     }
@@ -108,8 +117,12 @@ public class Catalog {
     }
 
     public List<Offer> query(StoreSecurity.Store identity, String requestedStore, Filter filter) {
+        return query(identity, requestedStore, filter, Long.MAX_VALUE);
+    }
+
+    public List<Offer> query(StoreSecurity.Store identity, String requestedStore, Filter filter, long remainingMs) {
         var candidates = scopedRows(identity, requestedStore).stream().filter(filter::matchesProduct).toList();
-        var rows = stock.lookup(identity.id(), candidates, Long.MAX_VALUE);
+        var rows = stock.lookup(identity.id(), candidates, remainingMs);
         return rows.stream()
             .filter(row -> filter.budget()==null || row.price().compareTo(filter.budget())<=0)
             .filter(row -> !filter.inStock() || row.packs()>0).toList();

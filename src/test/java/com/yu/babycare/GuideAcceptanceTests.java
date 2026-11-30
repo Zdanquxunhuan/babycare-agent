@@ -32,7 +32,7 @@ import static org.mockito.Mockito.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={"babycare.demo-password=guide-test","babycare.ops-password=ops-test",
     "BABYCARE_DIRECT_REVIEW_PASSWORD=direct-review-test","BABYCARE_FRANCHISE_REVIEW_PASSWORD=franchise-review-test"})
-class GuideAcceptanceTests {
+class GuideAcceptanceTests extends GuideHttpTestClient {
     @TestBean Clock storeClock;
     static Clock storeClock() {
         return Clock.fixed(Instant.parse("2026-11-24T01:00:00Z"),ZoneId.of("Asia/Shanghai"));
@@ -50,43 +50,7 @@ class GuideAcceptanceTests {
     @BeforeEach void copyInventory() throws Exception {
         Files.copy(fixtures.resolve("catalog-demo.json"),dir.resolve("stock.json"), StandardCopyOption.REPLACE_EXISTING);
     }
-    @LocalServerPort int port;
-    @Autowired ObjectMapper json;
     @MockitoBean LanguageModel model;
-    HttpClient browser;
-    String token, chat;
-    int version;
-    @BeforeEach void init() {
-        browser = HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
-    }
-    HttpResponse<String> request(String method,String path,String type,String body) throws Exception {
-        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));
-        if(token!=null) b.header("X-CSRF-TOKEN",token);
-        if(type!=null) b.header("Content-Type",type);
-        b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
-        return browser.send(b.build(),HttpResponse.BodyHandlers.ofString());
-    }
-    JsonNode ok(HttpResponse<String> res) {
-        assertEquals(200,res.statusCode(),res.body());
-        return json.readTree(res.body());
-    }
-    void authenticate(String user,String password) throws Exception {
-        token = ok(request("GET","/api/session",null,null)).path("csrf").asString();
-        assertEquals(204,request("POST","/api/session/login","application/x-www-form-urlencoded",
-                "username="+user+"&password="+password).statusCode());
-        token = ok(request("GET","/api/session",null,null)).path("csrf").asString();
-    }
-    void login(String user) throws Exception {
-        authenticate(user,"guide-test");
-        chat = ok(request("POST","/api/conversations",null,null)).path("id").asString();
-        version = 0;
-    }
-    JsonNode ask(String question) throws Exception {
-        var input = Map.of("messageId",UUID.randomUUID(),"version",version,"text",question);
-        var view = ok(request("POST","/api/conversations/"+chat+"/messages","application/json",json.writeValueAsString(input)));
-        version = view.path("version").asInt();
-        return view.path("turns").path(version-1).path("reply");
-    }
     Plan plan(Intent intent,String size,Integer budget,Set<String> brands,Set<String> excluded) {
         return new Plan(intent,null,"纸尿裤",size,budget==null?null:BigDecimal.valueOf(budget),
             true,brands,excluded,null,null,null);

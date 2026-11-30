@@ -60,6 +60,9 @@ public interface LanguageModel {
         public Context(Filter conditions, String pendingQuestion) { this(conditions,pendingQuestion,List.of()); }
     }
     Plan interpret(String question, String store, Context context, Set<String> mentionedBrands);
+    default Plan interpret(String question, String store, Context context, Set<String> mentionedBrands, long timeoutMs) {
+        return interpret(question, store, context, mentionedBrands);
+    }
     String selectEvidence(String question, List<Evidence> evidence);
     Check firstCheck(Filter conditions, int candidates, long remainingMillis);
 }

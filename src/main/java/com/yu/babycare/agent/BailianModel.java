@@ -32,6 +32,10 @@ public class BailianModel implements LanguageModel {
     }
 
     public Plan interpret(String question, String store, Context context, Set<String> mentionedBrands) {
+        return interpret(question, store, context, mentionedBrands, 45000);
+    }
+    @Override
+    public Plan interpret(String question, String store, Context context, Set<String> mentionedBrands, long timeoutMs) {
         String instruction = """
             解析母婴导购需求为 JSON。intent 必须为 PRODUCT（浏览、筛选、追加条件、询价、查库存）、
             RECOMMEND_SIZE（要求选合适尺码）、COMPARE、MIXED_BASKET（明确要求不同款组合购买）、
@@ -41,7 +45,7 @@ public class BailianModel implements LanguageModel {
             明确要求把本次问题转交给售后人员时用 REVIEW，只提取商品指代。比如“帮我把第二款的拆包问题交给售后”
             用 REVIEW 和 POSITION 2。“帮我把刚才的问题交售后”用 REVIEW 和 CURRENT。若上轮为售后复核追问商品，
             用户只补充序号也用 REVIEW。仅咨询退换条件仍是知识查询。不要推定顾客已经购买或符合退款条件。
-            首轮问本店有哪些商品、按品牌列出候选时，intent=PRODUCT；完全省略 reference、quantity 和 promotions。仅提取本轮变更；其余字段省略。store 仅在明确要求某个门店时填 STORE-01（直营）
+            浏览和追加筛选使用 PRODUCT。仅在本轮没有指定包数时省略 quantity，没有价格口径时省略 promotions。追加尺码、品牌或重新描述整份购买目标时省略 reference。仅提取本轮变更；其余字段省略。store 仅在明确要求某个门店时填 STORE-01（直营）
             或 STORE-02（加盟）；明确要查其他门店但无法定位时填 OTHER_STORE。跨店不改成本店。category 是纸尿裤或拉拉裤，size 是 S/M/L/XL/XXL，
             quantity 为明确要购买的同款包数（不是库存数量或每包片数）。totalBudget 是明确的合计上限，
             budget 是每包上限或未说明口径的金额。明确每包时 scope=UNIT，明确合计时 scope=TOTAL，
@@ -65,7 +69,7 @@ public class BailianModel implements LanguageModel {
             缺货整单换款属 PRODUCT。brandChoice 仅提取本轮明确表达：最好原品牌、其他牌子也行或允许换牌子用 ALLOW_ALTERNATIVE；
             只能原品牌用 REQUIRE_ORIGINAL；只能换尺码用 SIZE_ONLY。原品牌仍写入 brands，续答未提品牌时省略 brands。
             首轮按品牌、品类和尺码询问缺货替代时省略 reference；两包是 quantity，不是商品序号。
-            改换偏好时不要用 clear 清空原品牌、尺码或预算。没有表达替代偏好时省略 brandChoice。
+            改换偏好时不要用 clear 清空原品牌、尺码或预算。没有表达替代偏好时省略 brandChoice。泛指品牌不限、没有优先原品牌时清除品牌限制，不提取替代偏好。
             缺失商品属性如透气性填 missingField。
             同一句同时问商品价格、库存或优惠和售后时用 PRODUCT_POLICY。商品条件按 PRODUCT 提取，
             policyQuestion 逐字摘录售后问题，保留否定和包装状态。例如“第二款买两包，今天有活动吗？如果拆了一包还能退吗？”
@@ -75,7 +79,7 @@ public class BailianModel implements LanguageModel {
         return call(instruction, Map.of("问题",question,"所属门店",store,"当前条件",context.conditions(),
             "上轮草稿原问",Objects.toString(context.reviewQuestion(),""),"上轮待答问题",Objects.toString(context.pendingQuestion(),""),
             "上次列表数量",context.displayedSkus().size(),"已有选中款",context.conditions().selectedSku()!=null,
-            "提及的品牌",mentionedBrands), Plan.class);
+            "提及的品牌",mentionedBrands), Plan.class,timeoutMs);
     }
 
     record Selection(String id) {}

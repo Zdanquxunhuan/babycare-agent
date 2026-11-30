@@ -36,7 +36,11 @@ public class PurchasePlanner {
     }
 
     public Guide.Reply run(Store store, Filter filter) {
-        return run(store,filter,new ArrayList<>(),System.nanoTime()+timeout.toNanos());
+        return run(store,filter,new ArrayList<>(),System.nanoTime()+timeout.toNanos(),true);
+    }
+
+    Guide.Reply verify(Store store, Filter filter, long deadline) {
+        return run(store, filter, new ArrayList<>(), deadline, false);
     }
 
     Guide.Result checkOriginal(Store store, Filter original) {
@@ -72,13 +76,13 @@ public class PurchasePlanner {
             target = new Filter(original.category(),original.size(),original.budget(),true,original.brands(),original.excluded(),
                 original.quantity(),original.totalBudget(),null,true,original.selectedSku());
         }
-        var reply = run(store,target,trace,deadline);
+        var reply = run(store,target,trace,deadline,true);
         var result = new Guide.Reply(reply.type(),detail+reply.text(),reply.products(),reply.citations(),
             reply.quantity(),reply.totals(),reply.trace(),reply.quotes());
         return new Guide.Result(detail.isEmpty() ? original : original.select(null),result);
     }
 
-    private Guide.Reply run(Store store, Filter filter,List<String> trace,long deadline) {
+    private Guide.Reply run(Store store, Filter filter,List<String> trace,long deadline,boolean planFirstCheck) {
         if (trace.size() >= maxSteps || remainingMillis(deadline)<=0) return limited(trace);
         List<String> candidates = catalog.search(store, filter);
         trace.add("本店商品检索 · " + candidates.size() + " 款候选");
@@ -95,7 +99,7 @@ public class PurchasePlanner {
         while (!remaining.isEmpty()) {
             if (trace.size()>=maxSteps || remainingMillis(deadline)<=0) return limited(trace);
             Check next = remaining.iterator().next();
-            if (first && remaining.size()>1) {
+            if (first && planFirstCheck && remaining.size()>1) {
                 try {
                     next = model.firstCheck(filter, candidates.size(), remainingMillis(deadline));
                 } catch (ResponseStatusException ex) {

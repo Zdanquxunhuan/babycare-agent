@@ -33,7 +33,7 @@ class GuideOperationLoop {
     private final Duration timeout;
 
     GuideOperationLoop(GuideActionModel model, Catalog catalog, ObjectMapper json,
-            @Value("${babycare.guide-loop.stores:}") List<String> stores,
+            @Value("${babycare.guide-loop.stores:${BABYCARE_GUIDE_LOOP_STORES:}}") List<String> stores,
             @Value("${babycare.guide-loop.timeout:30s}") Duration timeout) {
         this.model = model;
         this.catalog = catalog;

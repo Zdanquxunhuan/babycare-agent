@@ -88,7 +88,7 @@ public class BailianModel implements LanguageModel {
         return call(instruction, Map.of("问题",question,"所属门店",store,"当前条件",context.conditions(),
             "上轮草稿原问",Objects.toString(context.reviewQuestion(),""),"上轮待答问题",Objects.toString(context.pendingQuestion(),""),
             "上次列表数量",context.displayedSkus().size(),"已有选中款",context.conditions().selectedSku()!=null,
-            "组合任务",Objects.toString(context.basket(),""),"提及的品牌",mentionedBrands), Plan.class,timeoutMs);
+            "组合任务",Objects.toString(context.shopping()!=null ? context.shopping() : context.basket(),""),"提及的品牌",mentionedBrands), Plan.class,timeoutMs);
     }
 
     record Selection(String id) {}

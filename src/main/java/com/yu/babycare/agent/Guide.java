@@ -128,7 +128,10 @@ public class Guide {
      *               follow-up context is lost.
      * @param reply  本轮回复 / this turn's reply
      */
-    public record Result(Filter filter, Reply reply, boolean preserveContext, LanguageModel.BasketMemory basket) {
+    public record Result(Filter filter, Reply reply, boolean preserveContext, LanguageModel.BasketMemory basket, ShoppingState shopping) {
+        public Result(Filter filter, Reply reply, boolean preserveContext, LanguageModel.BasketMemory basket) {
+            this(filter, reply, preserveContext, basket, null);
+        }
         public Result(Filter filter, Reply reply, boolean preserveContext) { this(filter,reply,preserveContext,null); }
         public Result(Filter filter, Reply reply) {
             this(filter,reply,false);
@@ -148,6 +151,7 @@ public class Guide {
     private final GuideOperationLoop loop;
     /** 多款混搭与预算续办规划器 / planner for mixed multi-SKU purchases and budget carry-over. */
     private final MixedPurchasePlanner baskets;
+    private final ShoppingPlanner shopping;
 
     /**
      * 构造器注入依赖 / Constructor injection of collaborators.
@@ -157,7 +161,7 @@ public class Guide {
      * @param model     语言模型 / the language model
      * @param purchases 购买规划器 / the purchase planner
      */
-    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode, GuideOperationLoop loop, MixedPurchasePlanner baskets) {
+    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode, GuideOperationLoop loop, MixedPurchasePlanner baskets, ShoppingPlanner shopping) {
         this.catalog = catalog;
         this.knowledge = knowledge;
         this.model = model;
@@ -165,6 +169,7 @@ public class Guide {
         this.stockMode = stockMode;
         this.loop = loop;
         this.baskets = baskets;
+        this.shopping = shopping;
     }
 
     /**
@@ -198,7 +203,7 @@ public class Guide {
         if (StoreSecurity.mentionsOtherStore(store, question)) return denied(previous);
         // 从目录词表里找出问题提到的品牌，稍后用于“要查还是排除”的消歧。 / Collect brand names from the catalog vocabulary; used later to disambiguate include vs exclude.
         var mentioned = catalog.mentionedBrands(store,question);
-        long deadline = loop.deadline(store);
+        long deadline = shopping.enabled(store) ? shopping.deadline() : loop.deadline(store);
         var plan = deadline == Long.MAX_VALUE ? model.interpret(question, store.id(), context, mentioned)
             : model.interpret(question, store.id(), context, mentioned, GuideOperationLoop.remaining(deadline));
         // 模型只解析意图与槽位；空意图说明输出不可用，交给前端提示重试。/ The model only extracts intent and slots; a null intent is unusable output, so fail fast.
@@ -215,7 +220,9 @@ public class Guide {
             return new Result(previous,hit.map(e -> new Reply("knowledge",e.excerpt(),List.of(),List.of(e)))
                 .orElseGet(() -> Reply.message("no_evidence","现有审核资料不足以回答这个问题。")));
         }
-        var product = answerProduct(question,store,context,mentioned,plan,deadline);
+        var product = shopping.supports(store, plan)
+            ? shopping.answer(question, store, context, plan, deadline)
+            : answerProduct(question,store,context,mentioned,plan,deadline);
         if (plan.intent() != LanguageModel.Intent.PRODUCT_POLICY) return product;
 
         String clause = plan.policyQuestion();
@@ -228,7 +235,7 @@ public class Guide {
             if (ex.getStatusCode()!=HttpStatus.SERVICE_UNAVAILABLE && ex.getStatusCode()!=HttpStatus.GATEWAY_TIMEOUT) throw ex;
             policy = Optional.empty();
         }
-        return new Result(product.filter(),product.reply().withPolicy(policy));
+        return new Result(product.filter(),product.reply().withPolicy(policy),product.preserveContext(),product.basket(),product.shopping());
     }
 
     /**
@@ -594,7 +601,7 @@ public class Guide {
      * @param question 原始问题，用于关键词消歧 / the raw question used for wording heuristics
      * @return 新的条件对象；即使本轮只是追问也要保存 / the new filter; persist it even for clarifying turns
      */
-    private static Filter merge(Filter old, LanguageModel.Plan p, String question) {
+    static Filter merge(Filter old, LanguageModel.Plan p, String question) {
         // clear 是模型识别出的“重置”指令，例如用户说“不限品牌”。/ "clear" carries reset intents such as "no brand restriction".
         var clear = p.clear()==null ? Set.of() : p.clear();
         var excluded = new HashSet<>(old.excluded());

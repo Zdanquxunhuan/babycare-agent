@@ -122,7 +122,7 @@ class Checkpoints {
             displayed = reply.products().stream().map(product -> product.sku()).toList();
         var draft = reply.reviewDraft();
         String reviewQuestion = draft == null ? null : draft.originalQuestion()+" / "+draft.request();
-        var context = new Context(result.filter(),reply.type().equals("clarify") ? reply.text() : null,result.basket()!=null ? List.of() : displayed,reviewQuestion,result.basket());
+        var context = new Context(result.filter(),reply.type().equals("clarify") ? reply.text() : null,result.basket()!=null ? List.of() : displayed,reviewQuestion,result.basket(),result.shopping());
         long now = System.currentTimeMillis();
         int updated = db.update("""
             UPDATE bc_chat_checkpoint SET version=version+1,

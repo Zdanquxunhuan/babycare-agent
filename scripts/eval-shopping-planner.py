@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import runpy
 import time
 import uuid
@@ -14,6 +15,8 @@ Session = runpy.run_path(str(ROOT / "scripts/eval-guide.py"))["Session"]
 def evaluate(args):
     bank = json.loads(Path(args.cases).read_text(encoding="utf-8"))
     session = Session(args.url, "direct", os.environ["BABYCARE_DEMO_PASSWORD"])
+    if args.only:
+        bank = [case for case in bank if re.search(args.only, case["id"])]
     runs = []
     for repetition in range(args.repeats):
         for case in bank:
@@ -58,6 +61,7 @@ if __name__ == "__main__":
     parser.add_argument("--url", default="http://127.0.0.1:8080")
     parser.add_argument("--cases", default=ROOT / "docs/evaluations/shopping-planner-cases.json")
     parser.add_argument("--fixture", choices=["normal", "shortage"], required=True)
+    parser.add_argument("--only", help="Select case IDs by regular expression")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--output", default=ROOT / "target/shopping-planner-eval.json")
     raise SystemExit(0 if evaluate(parser.parse_args()) else 1)

@@ -218,7 +218,12 @@ public class Guide {
             var hits = resume ? knowledge.searchPolicies(store.id(),query) : knowledge.search(store.id(),query);
             var hit = selectVisible(store,query,hits);
             return new Result(previous,hit.map(e -> new Reply("knowledge",e.excerpt(),List.of(),List.of(e)))
-                .orElseGet(() -> Reply.message("no_evidence","现有审核资料不足以回答这个问题。")));
+                .orElseGet(() -> Reply.message("no_evidence","现有审核资料不足以回答这个问题。")),false,context.basket(),context.shopping());
+        }
+        if (!shopping.enabled(store) && context.shopping()!=null &&
+            (context.shopping().minimumPacks()>0 || context.shopping().mix()==ShoppingState.Consent.NO ||
+             context.shopping().substitute()==ShoppingState.Consent.NO)) {
+            return new Result(previous, Reply.message("clarify","本轮已切回同款查询。请新开对话确认品牌和购买数量。"),true);
         }
         var product = shopping.supports(store, plan)
             ? shopping.answer(question, store, context, plan, deadline)

@@ -254,3 +254,24 @@ python scripts/eval-guide.py --basket
 | 那最多再加 10 块。 | 从检查点恢复两款和原预算，重新核验，若库存价格一致则预算 230 元、余 5 元。 |
 
 `target/mixed-basket.json` 保存实际选择的工具、逐项价格和整单判分。网页在同一张表里列出数量、单价、逐项优惠和小计。换品牌需经顾客同意，库存超时提示待核实，活动不可用时单独标明普通价口径。
+
+### 独立商品导购规划器
+
+按门店启用。项目使用 JDK 21。在 PowerShell 中启动模拟直营店试点：
+
+```powershell
+$env:BABYCARE_PLANNER_STORES = "STORE-01"
+.\mvnw.cmd spring-boot:run
+```
+
+在导购工作台以直营店账号 `direct` 发起对话。普通快照可问“买两包纸尿裤 → 要 L 码的 → 第二款呢”。演示缺货时，复制 `fixtures/catalog-demo.json`，只把副本中 `DEMO-008` 在 `STORE-01` 的 `available_packs` 改为 1，用 `BABYCARE_STOCK_SOURCE` 指向副本并重启。问“L 码纸尿裤两包，一共最多 220 元，最好绒朵，换牌、混牌都可以”，再说“必须留一包绒朵”，最后刷新页面问“最多再加 10 块”。只读本店模拟 POS；实际报价以当轮库存及活动为准。
+
+运行 [核心用例](docs/evaluations/shopping-planner-cases.json) 或 [30 条留出对话](docs/evaluations/shopping-planner-holdout.json) 时，使用独立模拟实例。脚本会为每个用例重新创建直营店导购会话，并调用所配置的模型。使用和服务一致的 `BABYCARE_DEMO_PASSWORD`。
+
+```powershell
+python scripts/eval-shopping-planner.py --fixture normal --repeats 3 --output target/planner-normal.json
+# 启用上述缺货快照并重启后
+python scripts/eval-shopping-planner.py --fixture shortage --repeats 3 --output target/planner-shortage.json
+```
+
+通过 `--cases docs/evaluations/shopping-planner-holdout.json` 切换题库。对照固定流程时同时清空 `BABYCARE_PLANNER_STORES` 和 `BABYCARE_GUIDE_LOOP_STORES`；仅保留后者即为旧循环。每组输出使用独立文件。服务端按 `messageId` 关联 `shoppingPlanner` 日志中的候选、工具参数、报价、预算与模型/执行器收尾事件。规划调用的费用可通过 `babycare.planner.input-cny-per-million`、`output-cny-per-million`（同前缀）及 `price-version` 配置，未配置价目时只记录供应商返回的 token。一级分流计入整轮调用预算，token 统计目前覆盖规划调用。

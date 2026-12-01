@@ -63,7 +63,7 @@ public class BailianModel implements LanguageModel {
             一条消息可能有两个问句：先报价再询问能否退换时，必须合并为 PRODUCT_POLICY，并逐字摘录售后问句。
             明确改看普通价则 promotions=false，其他情况省略。活动金额、适用商品和有效期由工具查询。
             inStock 是布尔值。“提及的品牌”是从本店目录匹配到的原文。查询指定品牌时将其原样写入 brands，
-            比较多款时将所有比较品牌写入 brands。明确要求排除或撤销排除时使用对应字段。
+            比较多款时将所有比较品牌写入 brands。比较两包同款与两款各一包时用 COMPARE，quantity 填每个方案的总购买包数 2。明确要求排除或撤销排除时使用对应字段。
             exclude、allow 分别是新增排除与撤销排除的品牌数组，clear 仅用于明确撤销的条件
             （budget 单包预算、totalBudget 总预算、quantity、size、category、brands、inStock、exclude）。
             缺货整单换款属 PRODUCT。brandChoice 仅提取本轮明确表达：只说最好某品牌用 PREFER_ORIGINAL；明确其他牌子也行或允许整单换牌子用 ALLOW_ALTERNATIVE；

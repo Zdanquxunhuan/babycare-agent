@@ -194,7 +194,7 @@ def evaluate_loop(url, password, model, repeats):
             unavailable = any("error" in t for t in turns)
             rows.append(dict(case=number, run=run, turns=turns, passed=None if unavailable
                              else all(t["passed"] for t in turns)))
-            stores = os.environ.get("BABYCARE_GUIDE_LOOP_STORES", "")
+            stores = os.environ.get("BABYCARE_GUIDE_LOOP_STORES", "STORE-01")
             variant = "pilot" if "STORE-01" in stores.split(",") else "baseline"
             path = REPORT.with_name(f"operation-loop-{variant}.json")
             graded = [r for r in rows if r["passed"] is not None]
@@ -209,14 +209,45 @@ def evaluate_loop(url, password, model, repeats):
     return all(row["passed"] for row in rows)
 
 
+def evaluate_basket(url, password, model):
+    guide = Session(url, "direct", password)
+    chat = guide.call("/api/conversations", {})
+    turns = []
+    questions = [
+        "我要两包 L 码纸尿裤，总共 220 元，最好绒朵。",
+        "留一包绒朵，另一包可以换牌子。",
+        "那最多再加 10 块。",
+    ]
+    for index, question in enumerate(questions):
+        chat = guide.call("/api/conversations/"+chat["id"]+"/messages",
+            dict(text=question, messageId=str(uuid.uuid4()), version=chat["version"]))
+        reply = chat["turns"][-1]["reply"]
+        quote = reply.get("basketQuote")
+        passed = (reply["type"] == "clarify" and "1 包" in reply["text"] and quote is None) if index == 0 else (
+            quote is not None and reply["type"] == ("basket_over_budget" if index == 1 else "basket")
+            and [(l["item"]["sku"],l["quantity"],l["subtotal"]) for l in quote["lines"]]
+                == [("DEMO-008",1,119),("DEMO-003",1,106)]
+            and quote["total"] == 225 and quote["budget"] == (220 if index == 1 else 230)
+            and quote["remaining"] == (-5 if index == 1 else 5) and quote["withinBudget"] == (index == 2))
+        turns.append(dict(question=question, type=reply["type"], text=reply["text"], quote=quote,
+            trace=reply["trace"], passed=passed))
+        # Read the saved task again before the next message.
+        chat = guide.call("/api/conversations/"+chat["id"])
+        REPORT.with_name("mixed-basket.json").write_text(json.dumps(dict(model=model, turns=turns),
+            ensure_ascii=False,indent=2),encoding="utf-8")
+        print(f"basket turn {index+1}: {passed}",flush=True)
+    return all(turn["passed"] for turn in turns)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar",type=Path,help="use an already built application JAR")
     parser.add_argument("--stockout", action="store_true", help="run six paired shortage scenarios")
     parser.add_argument("--operation-loop", action="store_true", help="grade question set cases 1, 2 and 8")
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--basket", action="store_true", help="grade the stockout, mixed quote and budget follow-up")
     args = parser.parse_args()
-    if args.repeats < 1 or (args.operation_loop and args.stockout):
+    if args.repeats < 1 or sum([args.operation_loop,args.stockout,args.basket]) > 1:
         parser.error("Use a positive repeat count and one evaluation suite.")
     if not os.environ.get("DASHSCOPE_API_KEY"):
         parser.error("Set DASHSCOPE_API_KEY for real Bailian calls.")
@@ -226,12 +257,12 @@ def main():
         subprocess.run(wrapper+["-DskipTests","package"],cwd=ROOT,check=True)
         jar, = (ROOT/"target").glob("baby-care-agent-*.jar")
     password = secrets.token_urlsafe(24)
-    model = os.environ.get("BAILIAN_MODEL","qwen-plus")
+    model = os.environ.get("BAILIAN_MODEL","qwen3.8-flash")
     REPORT.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         fixtures = Path(folder)/"fixtures"
         shutil.copytree(ROOT/"fixtures",fixtures)
-        if args.stockout:
+        if args.stockout or args.basket:
             path = fixtures/"catalog-demo.json"
             data = json.loads(path.read_text(encoding="utf-8"))
             product = next(p for p in data["products"] if p["sku"] == "DEMO-008")
@@ -256,7 +287,7 @@ def main():
                     if found:
                         if args.operation_loop:
                             return evaluate_loop("http://127.0.0.1:"+found[1], password, model, args.repeats)
-                        evaluate_suite = evaluate_stockout if args.stockout else evaluate
+                        evaluate_suite = evaluate_basket if args.basket else evaluate_stockout if args.stockout else evaluate
                         return evaluate_suite("http://127.0.0.1:"+found[1],password,model)
                     if server.poll() is not None:
                         raise RuntimeError("Isolated evaluation server exited during startup")

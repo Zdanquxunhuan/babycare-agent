@@ -10,7 +10,7 @@ import tools.jackson.databind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 public abstract class GuideHttpTestClient {
-    @LocalServerPort int port;
+    @LocalServerPort protected int port;
     @Autowired protected ObjectMapper json;
     HttpClient browser;
     protected String token, chat;

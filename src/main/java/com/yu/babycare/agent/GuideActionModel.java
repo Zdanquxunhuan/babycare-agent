@@ -39,14 +39,18 @@ class GuideActionModel {
             .defaultRequestParameters(QwenChatRequestParameters.builder().enableThinking(false).build()).build();
     }
 
-    private static ToolSpecification tool(String name, String description, JsonObjectSchema.Builder schema) {
+    static ToolSpecification tool(String name, String description, JsonObjectSchema.Builder schema) {
         return ToolSpecification.builder().name(name).description(description)
             .parameters(schema.additionalProperties(false).build()).build();
     }
 
     AiMessage next(List<ChatMessage> history, long timeoutMs) throws TimeoutException {
+        return next(history, TOOLS, timeoutMs);
+    }
+
+    AiMessage next(List<ChatMessage> history, List<ToolSpecification> tools, long timeoutMs) throws TimeoutException {
         if (model == null) throw unavailable();
-        var request = ChatRequest.builder().messages(history).toolSpecifications(TOOLS).build();
+        var request = ChatRequest.builder().messages(history).toolSpecifications(tools).build();
         CompletableFuture<ChatResponse> pending = null;
         try {
             pending = model.chatAsync(request);

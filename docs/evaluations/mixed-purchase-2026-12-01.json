@@ -154,5 +154,29 @@
   "stockoutRegression": {
     "passed": 6,
     "cases": 6
+  },
+  "browser": {
+    "provider": "qwen3.8-flash",
+    "browser": "Chromium",
+    "passedTurns": 3,
+    "reloadedBeforeTurn": 3,
+    "checks": [
+      "220 元总预算、原款仅剩一包，询问混牌授权",
+      "两行商品 119 元及 106 元，整单超出 5 元",
+      "刷新后追加预算，报价 225 元、余 5 元"
+    ]
+  },
+  "faultInjectionBeforeFinalFeedback": {
+    "forcedWrongSelection": 3,
+    "modelChangedToList": 3,
+    "modelPresented": 2,
+    "executorPresentedVerifiedResult": 1,
+    "oldCheckpointRecovered": 3,
+    "priorServiceInterruption": "另一轮测试有一次首问 HTTP 503，未进入错误注入步骤。"
+  },
+  "finalLiveLoop": {
+    "model": "qwen3.8-flash",
+    "forcedWrongItemRecoveredAndPresentedByModel": "3/3",
+    "oldCheckpointRecovered": "3/3"
   }
 }

@@ -123,7 +123,8 @@ class GuideOperationLoop {
                     trace.addAll(reply.trace());
                     observe(messages, request, Map.of("status", reply.type(), "resultId", resultId,
                         "conditions", verified.filter(), "products", reply.products(),
-                        "totals", reply.totals(), "quotes", reply.quotes(), "summary", reply.text()));
+                        "totals", reply.totals(), "quotes", reply.quotes(), "summary", reply.text(),
+                        "instruction", "核验已完成。下一条消息仅发起一次 present 工具调用，参数 resultId 原样使用此观察的 resultId。不要直接输出文字。"));
                     continue;
                 }
             }

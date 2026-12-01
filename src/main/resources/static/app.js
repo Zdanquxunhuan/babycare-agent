@@ -35,6 +35,19 @@ function render(view) {
     add(box,"strong",turn.question);
     add(box,"p",turn.reply.text);
     if (turn.reply.type === "stock_unavailable") add(box,"small","查询编号 " + turn.messageId);
+    const basket = turn.reply.basketQuote;
+    if (basket) {
+      const table = add(box,"table");
+      const header = add(table,"tr");
+      ["商品","包数","单价","本行优惠","小计"].forEach(title => add(header,"th",title));
+      for (const line of basket.lines) {
+        const row = add(table,"tr");
+        [line.item.name,line.quantity,"¥" + line.item.price,"¥" + line.discount,"¥" + line.subtotal]
+          .forEach(value => add(row,"td",value));
+      }
+      add(box,"small",basket.lines[0].item.source + " · 本次核验 " +
+        new Date(basket.lines[0].item.queriedAt).toLocaleString("zh-CN"));
+    }
     const rows = turn.reply.products;
     if (rows.length) {
       const table = add(box,"table");

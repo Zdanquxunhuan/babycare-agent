@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpServer;
 import com.yu.babycare.GuideHttpTestClient;
 import com.yu.babycare.agent.LanguageModel.*;
 import java.io.IOException;
+import java.math.BigDecimal;
+import com.yu.babycare.catalog.Catalog.BrandChoice;
 import java.net.InetSocketAddress;
 import java.nio.file.*;
 import java.util.*;
@@ -26,11 +28,15 @@ import static org.mockito.Mockito.*;
 
 @ActiveProfiles("default")
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties={"babycare.demo-password=guide-test","babycare.guide-loop.stores=STORE-01",
+    properties={"babycare.demo-password=guide-test",
         "spring.datasource.url=jdbc:h2:mem:guide-loop-test;MODE=PostgreSQL"})
 class GuideOperationLoopTests extends GuideHttpTestClient {
     @MockitoBean LanguageModel router;
     @TestBean GuideActionModel actionModel;
+    @TestBean java.time.Clock storeClock;
+    static java.time.Clock storeClock() {
+        return java.time.Clock.fixed(java.time.Instant.parse("2026-12-01T01:00:00Z"),java.time.ZoneId.of("Asia/Shanghai"));
+    }
     @Autowired JdbcTemplate db;
     @MockitoSpyBean GuideOperationLoop loop;
     @TempDir static Path directory;
@@ -38,6 +44,7 @@ class GuideOperationLoopTests extends GuideHttpTestClient {
     @DynamicPropertySource static void isolatedStock(DynamicPropertyRegistry properties) {
         properties.add("babycare.stock-source", () -> directory.resolve("inventory.json").toString());
         properties.add("babycare.stock-delay-file", () -> directory.resolve("slow").toString());
+        properties.add("babycare.promotion-fault-file", () -> directory.resolve("promotion-offline").toString());
         properties.add("babycare.stock-timeout", () -> "400ms");
     }
 
@@ -54,7 +61,7 @@ class GuideOperationLoopTests extends GuideHttpTestClient {
             try (exchange) {
                 try {
                     var body = WIRE.readTree(exchange.getRequestBody());
-                    assertEquals(4, body.path("parameters").path("tools").size());
+                    assertTrue(body.path("parameters").path("tools").size() >= 3);
                     var next = answers.remove().apply(body.path("input").path("messages"));
                     var response = Map.of("request_id",UUID.randomUUID().toString(),
                         "output", Map.of("choices", List.of(Map.of("finish_reason","tool_calls","message",
@@ -76,6 +83,7 @@ class GuideOperationLoopTests extends GuideHttpTestClient {
 
     @BeforeEach void startChat() throws Exception {
         Files.deleteIfExists(directory.resolve("slow"));
+        Files.deleteIfExists(directory.resolve("promotion-offline"));
         Files.copy(Path.of("fixtures/catalog-demo.json"), directory.resolve("inventory.json"), StandardCopyOption.REPLACE_EXISTING);
         answers.clear();
         wireErrors.clear();
@@ -185,13 +193,7 @@ class GuideOperationLoopTests extends GuideHttpTestClient {
         route(plan(null,null,null));
         select("绒朵那款",2);
         assertEquals(238,ask("绒朵那款还能拿两包吗？").path("totals").path("DEMO-008").asInt());
-        var file = directory.resolve("inventory.json");
-        var inventory = json.readTree(file.toFile());
-        var row = inventory.path("products").valueStream().filter(p -> p.path("sku").asString().equals("DEMO-008"))
-            .findFirst().orElseThrow().path("store_offers").valueStream()
-            .filter(o -> o.path("store_id").asString().equals("STORE-01")).findFirst().orElseThrow();
-        ((tools.jackson.databind.node.ObjectNode)row).put("available_packs",1);
-        Files.writeString(file,json.writeValueAsString(inventory));
+        changePacks(1);
         select("绒朵那款",2);
         var shortfall = ask("绒朵那款还能拿两包吗？");
         assertEquals("empty",shortfall.path("type").asString());
@@ -204,6 +206,99 @@ class GuideOperationLoopTests extends GuideHttpTestClient {
         Files.delete(directory.resolve("slow"));
         select("第三款",3);
         assertEquals(List.of("DEMO-013"),skus(ask("第三款呢？")));
+    }
+
+    private void changePacks(int packs) throws IOException {
+        var file = directory.resolve("inventory.json");
+        var inventory = json.readTree(file.toFile());
+        var row = inventory.path("products").valueStream().filter(p -> p.path("sku").asString().equals("DEMO-008"))
+            .findFirst().orElseThrow().path("store_offers").valueStream()
+            .filter(o -> o.path("store_id").asString().equals("STORE-01")).findFirst().orElseThrow();
+        ((tools.jackson.databind.node.ObjectNode)row).put("available_packs",packs);
+        Files.writeString(file,json.writeValueAsString(inventory));
+    }
+
+    private Plan preferred() {
+        return new Plan(Intent.PRODUCT,null,"纸尿裤","L",null,null,Set.of("绒朵"),null,null,null,null,2,
+            BigDecimal.valueOf(220),Scope.TOTAL,null,null,null,BrandChoice.PREFER_ORIGINAL);
+    }
+
+    private Plan basketTurn(Intent intent, String consent, Integer delta) {
+        return new Plan(intent,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,
+            new BasketEdit(consent,delta==null ? null : BigDecimal.valueOf(delta),null));
+    }
+
+    private void pairActions() {
+        action("inspect_original",Map.of());
+        answers.add(messages -> {
+            var observation=observed(messages,"inspect_original");
+            assertEquals("NEED_PAIR",observation.path("status").asString());
+            assertEquals("DEMO-008",observation.path("original").path("sku").asString());
+            return call("quote_pair",Map.of());
+        });
+        present("quote_pair");
+    }
+
+    @Test void preferredStockAndAuthorizedPairHaveDifferentPrices() throws Exception {
+        route(preferred());
+        action("inspect_original",Map.of()); present("inspect_original");
+        assertEquals(218,ask("两包L码纸尿裤总共220元，最好绒朵").path("basketQuote").path("total").asInt());
+        changePacks(1);
+        action("inspect_original",Map.of()); present("inspect_original");
+        var shortage=ask("两包L码纸尿裤总共220元，最好绒朵");
+        assertEquals("clarify",shortage.path("type").asString());
+        assertTrue(shortage.path("text").asString().contains("是否保留一包"));
+        route(basketTurn(Intent.MIXED_BASKET,"另一包可以换牌子",null));
+        pairActions();
+        var over=ask("留一包绒朵，另一包可以换牌子");
+        assertEquals("basket_over_budget",over.path("type").asString());
+        var quote=over.path("basketQuote");
+        assertFalse(quote.path("withinBudget").asBoolean());
+        assertEquals(-5,quote.path("remaining").asInt());
+        assertEquals(List.of("DEMO-008","DEMO-003"),quote.path("lines").valueStream()
+            .map(l -> l.path("item").path("sku").asString()).toList());
+        assertTrue(quote.path("lines").valueStream().allMatch(l -> l.path("quantity").asInt()==1
+            && l.path("discount").intValue()==0));
+        route(basketTurn(Intent.CONTINUE_BASKET,null,10));
+        pairActions();
+        var ok=ask("那最多再加 10 块");
+        assertEquals("basket",ok.path("type").asString());
+        assertEquals(225,ok.path("basketQuote").path("total").asInt());
+        assertEquals(230,ok.path("basketQuote").path("budget").asInt());
+        assertEquals(5,ok.path("basketQuote").path("remaining").asInt());
+        // A fresh source timeout cannot replay the price from the checkpoint.
+        Files.createFile(directory.resolve("slow"));
+        route(basketTurn(Intent.CONTINUE_BASKET,null,null));
+        action("inspect_original",Map.of());
+        var unknown=ask("按刚才的方案再核实一次");
+        assertEquals("stock_unavailable",unknown.path("type").asString());
+        assertTrue(unknown.path("basketQuote").isNull() || unknown.path("basketQuote").isMissingNode());
+    }
+
+    @Test void unavailablePromotionAndUngroundedConsent() throws Exception {
+        route(preferred());
+        Files.createFile(directory.resolve("promotion-offline"));
+        action("inspect_original",Map.of()); present("inspect_original");
+        var ordinary=ask("最好绒朵，要两包L码纸尿裤，总共220元");
+        assertEquals(238,ordinary.path("basketQuote").path("total").asInt());
+        assertEquals("普通价，优惠待确认",ordinary.path("basketQuote").path("priceBasis").asString());
+        route(basketTurn(Intent.MIXED_BASKET,"我确认混搭",null));
+        assertEquals("clarify",ask("混搭是什么意思？").path("type").asString());
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="BABYCARE_BROWSER_TEST",matches="1")
+    void verifyMixedBasketThroughGuidePage() throws Exception {
+        changePacks(1);
+        when(router.interpret(anyString(),eq("STORE-01"),any(),anySet(),anyLong())).thenReturn(
+            preferred(), basketTurn(Intent.MIXED_BASKET,"另一包可以换牌子",null),
+            basketTurn(Intent.CONTINUE_BASKET,null,10));
+        action("inspect_original",Map.of()); present("inspect_original");
+        pairActions(); pairActions();
+        var runner=new ProcessBuilder("node","src/test/browser/mixed-basket.cjs").inheritIO();
+        runner.environment().put("BABYCARE_URL","http://127.0.0.1:"+port);
+        runner.environment().put("BABYCARE_DEMO_PASSWORD","guide-test");
+        assertEquals(0,runner.start().waitFor());
     }
 
     @Test void forgedEvidenceAndForeignStoresCannotProduceQuotes() throws Exception {

@@ -38,7 +38,7 @@ public class BailianModel implements LanguageModel {
     public Plan interpret(String question, String store, Context context, Set<String> mentionedBrands, long timeoutMs) {
         String instruction = """
             解析母婴导购需求为 JSON。intent 必须为 PRODUCT（浏览、筛选、追加条件、询价、查库存）、
-            RECOMMEND_SIZE（要求选合适尺码）、COMPARE、MIXED_BASKET（明确要求不同款组合购买）、
+            RECOMMEND_SIZE（要求选合适尺码）、COMPARE、MIXED_BASKET（明确要求不同款组合购买）、CONTINUE_BASKET（继续上一混搭任务）、
             PRODUCT_POLICY（本轮同时要求商品核查和售后政策）、REVIEW（要求交人工售后复核）、REVIEW_POLICY（续查上轮复核草稿涉及的政策）、KNOWLEDGE、RISK（急症）或 OTHER。
             如果上轮有复核草稿，本轮只想看刚才的规定、取消转交并查条款，使用 REVIEW_POLICY。
             若本轮明确改变包装状态、另问新问题或改问其他商品，使用本轮对应意图，不继承草稿。
@@ -66,11 +66,20 @@ public class BailianModel implements LanguageModel {
             比较多款时将所有比较品牌写入 brands。明确要求排除或撤销排除时使用对应字段。
             exclude、allow 分别是新增排除与撤销排除的品牌数组，clear 仅用于明确撤销的条件
             （budget 单包预算、totalBudget 总预算、quantity、size、category、brands、inStock、exclude）。
-            缺货整单换款属 PRODUCT。brandChoice 仅提取本轮明确表达：最好原品牌、其他牌子也行或允许换牌子用 ALLOW_ALTERNATIVE；
+            缺货整单换款属 PRODUCT。brandChoice 仅提取本轮明确表达：只说最好某品牌用 PREFER_ORIGINAL；明确其他牌子也行或允许整单换牌子用 ALLOW_ALTERNATIVE；
             只能原品牌用 REQUIRE_ORIGINAL；只能换尺码用 SIZE_ONLY。原品牌仍写入 brands，续答未提品牌时省略 brands。
             首轮按品牌、品类和尺码询问缺货替代时省略 reference；两包是 quantity，不是商品序号。
             改换偏好时不要用 clear 清空原品牌、尺码或预算。没有表达替代偏好时省略 brandChoice。泛指品牌不限、没有优先原品牌时清除品牌限制，不提取替代偏好。
-            缺失商品属性如透气性填 missingField。
+            两包且只说“最好/优先某品牌”未授权换牌时用 intent=PRODUCT、brandChoice=PREFER_ORIGINAL，brands 填原品牌。
+            已明确允许整单换牌且没要求混搭，仍用 PRODUCT。例如“最好绒朵，其他牌子也行”用 ALLOW_ALTERNATIVE。只能原品牌用 PRODUCT/REQUIRE_ORIGINAL。
+            明确同意保留一包原品牌配另一包不同品牌用 MIXED_BASKET，basket.consentPhrase 逐字摘录同意混搭的原话。
+            上轮询问能否混牌，本轮肯定回答也这样解析。否定、疑问、转述均不授权。
+            两款各一包时 quantity 是整单 2；brands 只含要保留的原品牌，指定第二品牌写 basket.otherBrand。
+            上轮已有组合任务而本轮只续查、改变预算时用 CONTINUE_BASKET。“最多再加10块”填 basket.extraTotal=10，
+            省略 budget 和 totalBudget；改为确定总额才填 totalBudget。不要重复历史条件或捏造同意语句。
+            组合字段使用嵌套对象，例如留一包原款另一包能换牌 -> {"intent":"MIXED_BASKET","basket":{"consentPhrase":"另一包能换牌"}}。
+            已有组合再加10元 -> {"intent":"CONTINUE_BASKET","basket":{"extraTotal":10}}。
+            新任务依本轮意图，不继承混牌授权。缺失商品属性如透气性填 missingField。
             同一句同时问商品价格、库存或优惠和售后时用 PRODUCT_POLICY。商品条件按 PRODUCT 提取，
             policyQuestion 逐字摘录售后问题，保留否定和包装状态。例如“第二款买两包，今天有活动吗？如果拆了一包还能退吗？”
             返回 PRODUCT_POLICY、position=2（放在 reference 中）、quantity=2、promotions=true、policyQuestion="如果拆了一包还能退吗？"。
@@ -79,7 +88,7 @@ public class BailianModel implements LanguageModel {
         return call(instruction, Map.of("问题",question,"所属门店",store,"当前条件",context.conditions(),
             "上轮草稿原问",Objects.toString(context.reviewQuestion(),""),"上轮待答问题",Objects.toString(context.pendingQuestion(),""),
             "上次列表数量",context.displayedSkus().size(),"已有选中款",context.conditions().selectedSku()!=null,
-            "提及的品牌",mentionedBrands), Plan.class,timeoutMs);
+            "组合任务",Objects.toString(context.basket(),""),"提及的品牌",mentionedBrands), Plan.class,timeoutMs);
     }
 
     record Selection(String id) {}

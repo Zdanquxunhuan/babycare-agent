@@ -26,7 +26,7 @@ public class Catalog {
             this(sku,name,brand,category,size,pieces,price,packs,snapshot,queriedAt,null);
         }
     }
-    public enum BrandChoice { ALLOW_ALTERNATIVE, REQUIRE_ORIGINAL, SIZE_ONLY }
+    public enum BrandChoice { PREFER_ORIGINAL, ALLOW_ALTERNATIVE, REQUIRE_ORIGINAL, SIZE_ONLY }
     public record Filter(String category, String size, BigDecimal budget, boolean inStock,
                          Set<String> brands, Set<String> excluded, Integer quantity, BigDecimal totalBudget,
                          BigDecimal pendingBudget, Boolean promotions, String selectedSku, BrandChoice brandChoice) {

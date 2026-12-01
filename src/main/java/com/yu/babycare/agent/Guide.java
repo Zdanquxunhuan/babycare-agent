@@ -67,7 +67,13 @@ public class Guide {
      */
     public record Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
                         Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
-                        Map<String,PurchasePlanner.Quote> quotes, String policyText, ReviewDraft reviewDraft) {
+                        Map<String,PurchasePlanner.Quote> quotes, String policyText, ReviewDraft reviewDraft,
+                        MixedPurchasePlanner.BasketQuote basketQuote) {
+        public Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
+                     Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
+                     Map<String,PurchasePlanner.Quote> quotes, String policyText, ReviewDraft reviewDraft) {
+            this(type,text,products,citations,quantity,totals,trace,quotes,policyText,reviewDraft,null);
+        }
         public Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
                      Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
                      Map<String,PurchasePlanner.Quote> quotes, String policyText) {
@@ -101,7 +107,8 @@ public class Guide {
      *               follow-up context is lost.
      * @param reply  本轮回复 / this turn's reply
      */
-    public record Result(Filter filter, Reply reply, boolean preserveContext) {
+    public record Result(Filter filter, Reply reply, boolean preserveContext, LanguageModel.BasketMemory basket) {
+        public Result(Filter filter, Reply reply, boolean preserveContext) { this(filter,reply,preserveContext,null); }
         public Result(Filter filter, Reply reply) {
             this(filter,reply,false);
         }
@@ -116,6 +123,7 @@ public class Guide {
     private final PurchasePlanner purchases;
     private final StoreStockMode stockMode;
     private final GuideOperationLoop loop;
+    private final MixedPurchasePlanner baskets;
 
     /**
      * 构造器注入依赖 / Constructor injection of collaborators.
@@ -125,13 +133,14 @@ public class Guide {
      * @param model     语言模型 / the language model
      * @param purchases 购买规划器 / the purchase planner
      */
-    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode, GuideOperationLoop loop) {
+    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode, GuideOperationLoop loop, MixedPurchasePlanner baskets) {
         this.catalog = catalog;
         this.knowledge = knowledge;
         this.model = model;
         this.purchases = purchases;
         this.stockMode = stockMode;
         this.loop = loop;
+        this.baskets = baskets;
     }
 
     /**
@@ -210,7 +219,12 @@ public class Guide {
         // 意图不清或混购需求先追问目标商品，不进行任何检索。/ Ask for the target product when the intent is unclear or the basket mixes SKUs.
         if (plan.intent() == LanguageModel.Intent.OTHER)
             return new Result(previous,Reply.message("clarify","你想了解哪款商品，或查询哪方面的护理资料？"));
-        if (plan.intent() == LanguageModel.Intent.MIXED_BASKET)
+        boolean basketIntent = switch (plan.intent()) {
+            case MIXED_BASKET, CONTINUE_BASKET -> true;
+            case PRODUCT -> plan.brandChoice()==Catalog.BrandChoice.PREFER_ORIGINAL && Objects.equals(plan.quantity()!=null ? plan.quantity() : previous.quantity(),2);
+            default -> false;
+        };
+        if (basketIntent && deadline == Long.MAX_VALUE && plan.intent()!=LanguageModel.Intent.PRODUCT)
             return new Result(previous,Reply.message("clarify","当前支持同一款商品多包核算。先查哪一款、几包？"));
         // 包数必须是正整数。/ Pack count must be a positive integer.
         if (plan.quantity()!=null && plan.quantity()<1)
@@ -220,6 +234,8 @@ public class Guide {
         // 合并历史条件与本轮槽位；即使后面追问，也要把部分条件带下去。/ Merge history with this turn's slots and carry partial conditions into clarifications.
         boolean review = plan.intent() == LanguageModel.Intent.REVIEW;
         var conditions = review ? previous : merge(previous,plan,question);
+        if (basketIntent && deadline != Long.MAX_VALUE)
+            return baskets.answer(question, store, context, plan, conditions, mentioned, deadline);
         if (deadline != Long.MAX_VALUE && plan.intent() == LanguageModel.Intent.PRODUCT
                 && conditions.brandChoice() == null && previous.brandChoice() == null) {
             return loop.run(question, store, context, plan, conditions, deadline,
@@ -516,7 +532,7 @@ public class Guide {
      * @param amount 待校验金额，可能为 null / the amount to check, possibly null
      * @return 无效返回 {@code true} / {@code true} when invalid
      */
-    private static boolean invalidAmount(BigDecimal amount) {
+    static boolean invalidAmount(BigDecimal amount) {
         return amount!=null && (amount.signum()<0 || amount.stripTrailingZeros().scale()>2 || amount.precision()-amount.scale()>12);
     }
 

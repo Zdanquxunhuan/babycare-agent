@@ -4,7 +4,7 @@
 
 ### V1.3 同款多包导购
 
-用直营店账号问“买两包 L 码纸尿裤，总共最多 220 元”，匹配结果应为芽禾，106 × 2 = 212 元，库存 12 包。展开“查看核验步骤”可核对搜索、价格、库存和停止原因。若只说“两包，预算 220 元”，可在系统追问后补充“每包”或“总共”。同款活动核验见下文 V1.2。缺货后可按顾客的品牌偏好整单换款；两款混搭待开发。范围和验收用例见[缺货替代推荐开发计划](plantodo.md#缺货替代推荐)。
+用直营店账号问“买两包 L 码纸尿裤，总共最多 220 元”，匹配结果应为芽禾，106 × 2 = 212 元，库存 12 包。展开“查看核验步骤”可核对搜索、价格、库存和停止原因。若只说“两包，预算 220 元”，可在系统追问后补充“每包”或“总共”。同款活动核验见下文 V1.2。缺货后可按顾客的品牌偏好整单换款；模拟直营店还可在顾客同意后保留一包原款，再搭一包其他品牌。范围和验收用例见[缺货替代推荐开发计划](plantodo.md#缺货替代推荐)。
 
 多包规划从商品搜索开始，根据候选数和购买条件选择先核价或先核库存；候选为空就结束。默认每次规划最多 7 步，规划阶段共 45 秒（意图解析另有单次请求超时）。可通过 `babycare.purchase.max-steps`、`babycare.purchase.timeout` 调整。项目未设置百炼累计调用次数限制。
 
@@ -31,7 +31,7 @@ $env:JAVA_HOME = 'F:\ayd\jdk-21'
 
 脚本默认使用 JAVA_HOME，可通过 -JavaHome 指定 JDK 21 目录。百炼密钥按以下顺序获取：进程环境变量 DASHSCOPE_API_KEY、项目根目录的 start-demo.key（本机专用，已被 git 忽略）、启动时按隐藏输入提示。密钥只注入当前进程。打开 http://127.0.0.1:18136/ ，选择直营店账号 direct 或加盟店账号 franchise，默认模拟登录密码为 BabyCare-demo。可用 BABYCARE_DEMO_PASSWORD 配置新的模拟密码。
 
-百炼默认模型为 qwen-plus，默认使用北京地域接口。可通过 BAILIAN_MODEL 和 BAILIAN_CHAT_URL 改用相应模型及业务空间的完整 HTTPS Chat Completions 地址。网页中的模拟问答会经服务端发给百炼，测试时使用虚构顾客信息。参见[百炼兼容 Chat 接口](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions)。
+百炼默认模型为 qwen3.8-flash，默认使用北京地域接口。可通过 BAILIAN_MODEL 和 BAILIAN_CHAT_URL 改用相应模型及业务空间的完整 HTTPS Chat Completions 地址。网页中的模拟问答会经服务端发给百炼，测试时使用虚构顾客信息。参见[百炼兼容 Chat 接口](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions)。
 
 ## 验证
 
@@ -182,17 +182,16 @@ Remove-Item target/stock-slow.flag
 
 ## 按门店试用导购操作循环
 
-试点覆盖本店商品列表筛选和已展示商品核验。在项目 JDK 21 下重新打包，在启动服务的 PowerShell 中启用模拟直营店。启动脚本沿用前文的本机百炼密钥配置。
+试点覆盖本店商品列表筛选和已展示商品核验。在项目 JDK 21 下重新打包，模拟直营店（STORE-01）默认启用，模拟加盟店（STORE-02）默认走固定流程。启动脚本沿用前文的本机百炼密钥配置。
 
 ```powershell
 .\mvnw.cmd package
-$env:BABYCARE_GUIDE_LOOP_STORES = "STORE-01"
 .\start-demo.ps1
 ```
 
-用 `direct` 登录，在同一个新会话问「买两包纸尿裤」「要 L 码的」「第二款呢？」。模拟 POS 普通价的预期为 22 款 → 4 款 → 绒朵两包 238 元。展开核验步骤可以看到模型请求的工具、请求编号、工具观察及最终呈现方式。清空门店变量后重启即可回到固定流程。
+用 `direct` 登录，在同一个新会话问「买两包纸尿裤」「要 L 码的」「第二款呢？」。模拟 POS 普通价的预期为 22 款 → 4 款 → 绒朵两包 238 元。展开核验步骤可以看到模型请求的工具、请求编号、工具观察及最终呈现方式。需要对照固定流程时，设置 `$env:BABYCARE_GUIDE_LOOP_STORES = "off"` 后重启。删除环境变量并重启可恢复默认直营店。
 
-`scripts/eval-guide.py --operation-loop` 从题集读取第 1、2、8 题，在隔离门店逐轮核对有序 SKU、包数及合计，每题默认重复三次。分别清空门店变量和设置为 `STORE-01` 后运行 `python scripts/eval-guide.py --operation-loop`，对照 `target/operation-loop-baseline.json` 与 `target/operation-loop-pilot.json`。请求中断单列，报告内有整段成功数、多余追问数、应直接回答轮数及已评分轮次 P95。
+`scripts/eval-guide.py --operation-loop` 从题集读取第 1、2、8 题，在隔离门店逐轮核对有序 SKU、包数及合计，每题默认重复三次。分别设置门店变量为 `off` 和 `STORE-01` 后运行 `python scripts/eval-guide.py --operation-loop`，对照 `target/operation-loop-baseline.json` 与 `target/operation-loop-pilot.json`。请求中断单列，报告内有整段成功数、多余追问数、应直接回答轮数及已评分轮次 P95。
 
 `GuideOperationLoopTests` 通过登录后的 HTTP 入口和本地百炼协议替身验证错误选款、旧检查点和库存变化。要实测百炼收到错误观察后如何决策，设置有效的 `DASHSCOPE_API_KEY` 及 `$env:BABYCARE_LIVE_LOOP = "1"`，运行 `.\mvnw.cmd "-Dtest=LiveGuideOperationLoopTests" test`。第 19 题仅注入第二轮的第一个错误动作，后续请求交给真实模型。第 13 题从有 22 个历史 SKU 的旧检查点恢复。两题各运行三次。
 
@@ -214,7 +213,7 @@ $env:BABYCARE_GUIDE_LOOP_STORES = "STORE-01"
 
 ## 导购多轮对话评测
 
-在项目根目录运行以下命令。使用 Python 3.9+、项目 JDK 21 和当前会话的 `DASHSCOPE_API_KEY`。脚本先用 Maven Wrapper 打包，再启动独立的本机 Java 服务，调用百炼（默认 `qwen-plus`），结束后关闭服务。
+在项目根目录运行以下命令。使用 Python 3.9+、项目 JDK 21 和当前会话的 `DASHSCOPE_API_KEY`。脚本先用 Maven Wrapper 打包，再启动独立的本机 Java 服务，调用百炼（默认 `qwen3.8-flash`），结束后关闭服务。
 
 ```powershell
 python scripts/eval-guide.py
@@ -239,3 +238,19 @@ python scripts/reconcile-pos.py
 在默认模拟直营店问“只能要绒朵 L 码纸尿裤，四包总共不超过 450 元”，原款库存 3 包，应提示差 1 包。在同一对话追问“可以换牌子”，应看到芽禾 L 码，四包合计 424 元。继续问“第一款呢”应核验刚展示的芽禾。
 
 配置百炼密钥后运行 `python scripts/eval-guide.py --stockout`。脚本在临时副本中把绒朵库存调到 1 包，逐项核对六种问法的商品、金额、结果类型和查询轨迹，报告写到 `target/stockout-eval.json`。原八组多轮回归仍使用 `python scripts/eval-guide.py`。两次运行均使用隔离的模拟门店。
+
+## 缺货后的两款混搭
+
+使用 `direct` 登录。默认模拟库存有 3 包绒朵 L 码，两包可享样本活动价 218 元。复现缺货时，在项目根目录执行下列命令。评测使用临时库存副本，把直营店 DEMO-008 调成 1 包，逐轮刷新会话。模型默认使用 `qwen3.8-flash`，可通过 `BAILIAN_MODEL` 覆盖。
+
+```powershell
+python scripts/eval-guide.py --basket
+```
+
+| 导购原话 | 模拟直营店应答 |
+|---|---|
+| 我要两包 L 码纸尿裤，总共 220 元，最好绒朵。 | 核实只剩一包，询问是否可以混牌。 |
+| 留一包绒朵，另一包可以换牌子。 | 绒朵 119 元、芽禾 106 元，各一包合计 225 元，超出预算 5 元。 |
+| 那最多再加 10 块。 | 从检查点恢复两款和原预算，重新核验，若库存价格一致则预算 230 元、余 5 元。 |
+
+`target/mixed-basket.json` 保存实际选择的工具、逐项价格和整单判分。网页在同一张表里列出数量、单价、逐项优惠和小计。换品牌需经顾客同意，库存超时提示待核实，活动不可用时单独标明普通价口径。

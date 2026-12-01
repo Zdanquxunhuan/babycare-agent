@@ -1,0 +1,182 @@
+{
+  "model": "qwen3.8-flash",
+  "turns": [
+    {
+      "question": "我要两包 L 码纸尿裤，总共 220 元，最好绒朵。",
+      "type": "clarify",
+      "text": "绒朵只剩 1 包，是否保留一包并搭配另一品牌的同尺码商品？",
+      "quote": null,
+      "trace": [
+        "inspect_original · 本店原款库存核验",
+        "模型呈现本轮购买方案"
+      ],
+      "passed": true
+    },
+    {
+      "question": "留一包绒朵，另一包可以换牌子。",
+      "type": "basket_over_budget",
+      "text": "整单合计 225 元（无适用活动）。超出总预算 5 元。",
+      "quote": {
+        "lines": [
+          {
+            "item": {
+              "sku": "DEMO-008",
+              "name": "绒朵 纸尿裤 L 码 52 片",
+              "brand": "绒朵",
+              "category": "纸尿裤",
+              "size": "L",
+              "pieces": 52,
+              "price": 119,
+              "packs": 1,
+              "snapshot": "2026-11-23",
+              "queriedAt": "2026-12-01T02:15:59.894274407Z",
+              "source": "模拟POS快照"
+            },
+            "quantity": 1,
+            "discount": 0,
+            "subtotal": 119
+          },
+          {
+            "item": {
+              "sku": "DEMO-003",
+              "name": "芽禾 纸尿裤 L 码 52 片",
+              "brand": "芽禾",
+              "category": "纸尿裤",
+              "size": "L",
+              "pieces": 52,
+              "price": 106,
+              "packs": 12,
+              "snapshot": "2026-11-23",
+              "queriedAt": "2026-12-01T02:15:59.894274407Z",
+              "source": "模拟POS快照"
+            },
+            "quantity": 1,
+            "discount": 0,
+            "subtotal": 106
+          }
+        ],
+        "total": 225,
+        "budget": 220,
+        "remaining": -5,
+        "withinBudget": false,
+        "priceBasis": "无适用活动"
+      },
+      "trace": [
+        "inspect_original · 本店原款库存核验",
+        "quote_pair · 复核两款各一包的本店库存、单价与活动",
+        "模型呈现本轮购买方案"
+      ],
+      "passed": true
+    },
+    {
+      "question": "那最多再加 10 块。",
+      "type": "basket",
+      "text": "整单合计 225 元（无适用活动）。预算还余 5 元。",
+      "quote": {
+        "lines": [
+          {
+            "item": {
+              "sku": "DEMO-008",
+              "name": "绒朵 纸尿裤 L 码 52 片",
+              "brand": "绒朵",
+              "category": "纸尿裤",
+              "size": "L",
+              "pieces": 52,
+              "price": 119,
+              "packs": 1,
+              "snapshot": "2026-11-23",
+              "queriedAt": "2026-12-01T02:16:04.319147707Z",
+              "source": "模拟POS快照"
+            },
+            "quantity": 1,
+            "discount": 0,
+            "subtotal": 119
+          },
+          {
+            "item": {
+              "sku": "DEMO-003",
+              "name": "芽禾 纸尿裤 L 码 52 片",
+              "brand": "芽禾",
+              "category": "纸尿裤",
+              "size": "L",
+              "pieces": 52,
+              "price": 106,
+              "packs": 12,
+              "snapshot": "2026-11-23",
+              "queriedAt": "2026-12-01T02:16:04.319147707Z",
+              "source": "模拟POS快照"
+            },
+            "quantity": 1,
+            "discount": 0,
+            "subtotal": 106
+          }
+        ],
+        "total": 225,
+        "budget": 230,
+        "remaining": 5,
+        "withinBudget": true,
+        "priceBasis": "无适用活动"
+      },
+      "trace": [
+        "inspect_original · 本店原款库存核验",
+        "quote_pair · 复核两款各一包的本店库存、单价与活动",
+        "模型呈现本轮购买方案"
+      ],
+      "passed": true
+    }
+  ],
+  "store": "STORE-01",
+  "source": "隔离模拟 POS；DEMO-008 只余一包；真实百炼调用",
+  "date": "2026-12-01",
+  "listComparison": {
+    "baseline": {
+      "graded": 9,
+      "passed": 8,
+      "interrupted": 0,
+      "directAnswerTurns": 21,
+      "extraClarifications": 1,
+      "p95Seconds": 2.814
+    },
+    "pilot": {
+      "graded": 9,
+      "passed": 9,
+      "interrupted": 0,
+      "directAnswerTurns": 21,
+      "extraClarifications": 0,
+      "p95Seconds": 15.114
+    }
+  },
+  "guideRegression": {
+    "passed": 8,
+    "cases": 8,
+    "undecidedControl": true
+  },
+  "stockoutRegression": {
+    "passed": 6,
+    "cases": 6
+  },
+  "browser": {
+    "provider": "qwen3.8-flash",
+    "browser": "Chromium",
+    "passedTurns": 3,
+    "reloadedBeforeTurn": 3,
+    "checks": [
+      "220 元总预算、原款仅剩一包，询问混牌授权",
+      "两行商品 119 元及 106 元，整单超出 5 元",
+      "刷新后追加预算，报价 225 元、余 5 元"
+    ]
+  },
+  "faultInjectionBeforeFinalFeedback": {
+    "forcedWrongSelection": 3,
+    "modelChangedToList": 3,
+    "modelPresented": 2,
+    "executorPresentedVerifiedResult": 1,
+    "oldCheckpointRecovered": 3,
+    "priorServiceInterruption": "另一轮测试有一次首问 HTTP 503，未进入错误注入步骤。"
+  },
+  "finalLiveLoop": {
+    "model": "qwen3.8-flash",
+    "forcedWrongItemRecoveredAndPresentedByModel": "3/3",
+    "oldCheckpointRecovered": "3/3"
+  }
+}

@@ -8,15 +8,24 @@ import java.util.Set;
 import java.math.BigDecimal;
 
 public interface LanguageModel {
-    enum Intent { PRODUCT, PRODUCT_POLICY, REVIEW, REVIEW_POLICY, RECOMMEND_SIZE, COMPARE, MIXED_BASKET, KNOWLEDGE, RISK, OTHER }
+    enum Intent { PRODUCT, PRODUCT_POLICY, REVIEW, REVIEW_POLICY, RECOMMEND_SIZE, COMPARE, MIXED_BASKET, CONTINUE_BASKET, KNOWLEDGE, RISK, OTHER }
     enum Scope { UNIT, TOTAL }
     enum Check { PRICE, STOCK, PROMOTION }
     enum ReferenceKind { POSITION, CURRENT, NEW_LIST }
     record Reference(ReferenceKind kind, Integer position) {}
+    record BasketEdit(String consentPhrase, BigDecimal extraTotal, String otherBrand) {}
+    record BasketMemory(boolean mixed, String otherBrand, String secondSku) {}
     record Plan(Intent intent, String store, String category, String size, BigDecimal budget,
                 Boolean inStock, Set<String> brands, Set<String> exclude, Set<String> allow,
                 Set<String> clear, String missingField, Integer quantity, BigDecimal totalBudget, Scope scope,
-                Boolean promotions, Reference reference, String policyQuestion, BrandChoice brandChoice) {
+                Boolean promotions, Reference reference, String policyQuestion, BrandChoice brandChoice, BasketEdit basket) {
+        public Plan(Intent intent,String store,String category,String size,BigDecimal budget,Boolean inStock,
+                    Set<String> brands,Set<String> exclude,Set<String> allow,Set<String> clear,String missingField,
+                    Integer quantity,BigDecimal totalBudget,Scope scope,Boolean promotions,Reference reference,
+                    String policyQuestion,BrandChoice brandChoice) {
+            this(intent,store,category,size,budget,inStock,brands,exclude,allow,clear,missingField,quantity,totalBudget,
+                scope,promotions,reference,policyQuestion,brandChoice,null);
+        }
         public Plan(Intent intent,String store,String category,String size,BigDecimal budget,Boolean inStock,
                     Set<String> brands,Set<String> exclude,Set<String> allow,Set<String> clear,String missingField,
                     Integer quantity,BigDecimal totalBudget,Scope scope,Boolean promotions,Reference reference,String policyQuestion) {
@@ -50,7 +59,10 @@ public interface LanguageModel {
                 null, null, null);
         }
     }
-    record Context(Filter conditions, String pendingQuestion, List<String> displayedSkus, String reviewQuestion) {
+    record Context(Filter conditions, String pendingQuestion, List<String> displayedSkus, String reviewQuestion, BasketMemory basket) {
+        public Context(Filter conditions,String pendingQuestion,List<String> displayedSkus,String reviewQuestion) {
+            this(conditions,pendingQuestion,displayedSkus,reviewQuestion,null);
+        }
         public Context(Filter conditions,String pendingQuestion,List<String> displayedSkus) {
             this(conditions,pendingQuestion,displayedSkus,null);
         }

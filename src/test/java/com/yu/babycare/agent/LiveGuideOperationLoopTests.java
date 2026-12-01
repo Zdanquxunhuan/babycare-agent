@@ -29,7 +29,7 @@ class LiveGuideOperationLoopTests extends GuideHttpTestClient {
 
     private void assertL2(JsonNode reply) {
         var expected = List.of("DEMO-003","DEMO-008","DEMO-013","DEMO-018");
-        assertEquals(expected,reply.path("products").valueStream().map(p -> p.path("sku").asString()).toList());
+        assertEquals(expected,reply.path("products").valueStream().map(p -> p.path("sku").asString()).toList(),reply::toString);
         assertEquals(2,reply.path("quantity").asInt());
         assertEquals(List.of(212,238,264,290),expected.stream().map(s -> reply.path("totals").path(s).asInt()).toList());
     }

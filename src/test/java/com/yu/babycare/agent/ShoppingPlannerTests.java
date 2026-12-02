@@ -254,6 +254,62 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
     }
 
     @Test
+    void unrelatedStockCheckPreservesVerifiedBasketAtStepLimit() throws Exception {
+        String question = "两包L码纸尿裤，最好绒朵，换牌、混牌都可以";
+        route(plan(Intent.PRODUCT, Set.of("绒朵"), null, BrandChoice.ALLOW_ALTERNATIVE, null));
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of(
+                                        "operation",
+                                        "COMPARE",
+                                        "evidence",
+                                        question,
+                                        "change",
+                                        Map.of(
+                                                "mix",
+                                                "YES",
+                                                "substitute",
+                                                "YES",
+                                                "evidence",
+                                                "换牌、混牌都可以"))));
+        var unrelated = new java.util.concurrent.atomic.AtomicReference<String>();
+        steps.add(
+                o -> {
+                    var refs = o.path("result").path("candidates").propertyNames();
+                    unrelated.set(
+                            refs.stream()
+                                    .filter(ref -> ref.endsWith("DEMO-013"))
+                                    .findFirst()
+                                    .orElseThrow());
+                    String single =
+                            refs.stream()
+                                    .filter(ref -> ref.endsWith("DEMO-003"))
+                                    .findFirst()
+                                    .orElseThrow();
+                    return action(
+                            "QUOTE_CANDIDATES",
+                            Map.of(
+                                    "baskets",
+                                    List.of(
+                                            Map.of(
+                                                    "lines",
+                                                    List.of(
+                                                            Map.of(
+                                                                    "candidate",
+                                                                    single,
+                                                                    "packs",
+                                                                    2))))));
+                });
+        steps.add(o -> action("CHECK_STOCK", Map.of("candidate", unrelated.get())));
+        var reply = ask(question);
+        assertEquals("basket_comparison", reply.path("type").asString());
+        assertTrue(reply.path("text").asString().contains("212 元"));
+        assertTrue(reply.path("trace").toString().contains("执行器收束"));
+    }
+
+    @Test
     void omittedBrandRequiresClarificationBeforeShowingProducts() throws Exception {
         route(plan(Intent.PRODUCT, null, null, null, null));
         steps.add(

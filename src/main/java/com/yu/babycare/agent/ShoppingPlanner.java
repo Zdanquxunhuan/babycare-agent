@@ -349,7 +349,7 @@ class ShoppingPlanner {
             }
             tools += actions.size();
             try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-                invalidateResults();
+                refs.forEach(ref -> invalidateStock(candidates.get(ref).sku()));
                 var work =
                         refs.stream()
                                 .<java.util.concurrent.Callable<List<Offer>>>map(
@@ -638,6 +638,14 @@ class ShoppingPlanner {
             cache.clear();
         }
 
+        void invalidateStock(String sku) {
+            // An individual inventory read cannot invalidate a disjoint, already verified basket.
+            compositions.entrySet().removeIf(entry -> entry.getValue().containsKey(sku));
+            offers.keySet().retainAll(compositions.keySet());
+            lists.clear();
+            cache.clear();
+        }
+
         boolean singleBrandSearch() {
             var f = goal.filter();
             return basicProduct
@@ -666,7 +674,7 @@ class ShoppingPlanner {
             if (args.has("candidate")) {
                 var item = candidates.get(args.path("candidate").asString());
                 require(operation == Operation.COMPARE && item != null, "INVALID_CANDIDATE");
-                invalidateResults();
+                invalidateStock(item.sku());
                 var rows = catalog.check(store, List.of(item.sku()), true, remaining());
                 require(!rows.isEmpty(), "UNKNOWN");
                 return Map.of(
@@ -814,7 +822,9 @@ class ShoppingPlanner {
                                         ? "需要什么尺码？"
                                         : null;
                         case "BRAND_CONSENT" ->
-                                !f.brands().isEmpty()
+                                !reference.explicitSingleRequest()
+                                                && (basketRequest || !candidates.isEmpty())
+                                                && !f.brands().isEmpty()
                                                 && (goal.state().mix()
                                                                 == ShoppingState.Consent.UNKNOWN
                                                         || goal.state().substitute()

@@ -207,8 +207,10 @@ class ShoppingPlanner {
                                     history,
                                     Math.max(1, remaining() - 500),
                                     operation == null,
-                                    !goal.namedBrands().isEmpty()
-                                            || "BRAND_CONSENT".equals(goal.state().pending()),
+                                    goal.filter().brandChoice() != BrandChoice.SIZE_ONLY
+                                            && (!goal.namedBrands().isEmpty()
+                                                    || "BRAND_CONSENT"
+                                                            .equals(goal.state().pending())),
                                     !candidates.isEmpty(),
                                     !context.displayedSkus().isEmpty(),
                                     !offers.isEmpty() || !lists.isEmpty());
@@ -880,7 +882,7 @@ class ShoppingPlanner {
         boolean canRecoverList() {
             return basicProduct
                     && unresolved.isEmpty()
-                    && goal.filter().brandChoice() == null
+                    && (goal.filter().brandChoice() == null || singleBrandSearch())
                     && goal.state().minimumPacks() == 0
                     && goal.state().previousBaskets().isEmpty()
                     && goal.filter().pendingBudget() == null
@@ -904,6 +906,11 @@ class ShoppingPlanner {
                                 "请确认当前列表中的第几款，共 " + context.displayedSkus().size() + " 款。"));
             }
             String sku = reference.resolve(json.createObjectNode().put("phrase", question));
+            if (sku == null && singleBrandSearch() && !reference.explicitSingleRequest()) {
+                tools++;
+                originalListing();
+                return lists.values().iterator().next();
+            }
             if (sku == null
                     && (reference.explicitSingleRequest() || f.equals(context.conditions())))
                 return null;

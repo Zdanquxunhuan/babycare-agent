@@ -76,7 +76,8 @@ record ShoppingGoal(
                         && !question.matches(".*(保留|留一包|至少).*"))
                 || plan.brandChoice() == BrandChoice.SIZE_ONLY)
             state = new ShoppingState(NO, NO, null, 0, null, null, null);
-        if (plan.brandChoice() == BrandChoice.ALLOW_ALTERNATIVE && !deniesSubstitution(question))
+        if (plan.brandChoice() == BrandChoice.ALLOW_ALTERNATIVE
+                && permitsSubstitution(question, question))
             state =
                     new ShoppingState(
                             YES,
@@ -122,9 +123,7 @@ record ShoppingGoal(
             require(permitsMix(question, edit.evidence()), "MIX_CONSENT_NEEDS_LITERAL_PERMISSION");
         if (edit.substitute() == YES && state.substitute() != YES)
             require(
-                    !deniesSubstitution(question)
-                            && edit.evidence().matches(".*(换牌|替代|别的牌|其他牌|其它牌|别的品牌|其他品牌).*")
-                            && !edit.evidence().matches(".*(不换牌|不能换|不许换|不要换|只能).*"),
+                    permitsSubstitution(question, edit.evidence()),
                     "SUBSTITUTE_CONSENT_NEEDS_LITERAL_PERMISSION");
         if (edit.minimumPacks() != null || edit.minimumBrand() != null) {
             require(edit.minimumBrand() != null, "INVALID_BRAND_MINIMUM");
@@ -178,8 +177,15 @@ record ShoppingGoal(
                 namedComparison);
     }
 
+    private static boolean permitsSubstitution(String question, String evidence) {
+        if (deniesSubstitution(question)
+                || question.matches(".*(可以吗|可以么|行吗|行么|能不能|可不可以|换牌吗|换牌么).*")) return false;
+        return evidence.matches(".*(换牌|替代|别的牌|其他牌|其它牌|别的品牌|其他品牌|品牌不限|不限品牌).*")
+                && evidence.matches(".*(可以|同意|接受|愿意|允许|也行|都行|没问题|不限).*");
+    }
+
     private static boolean deniesSubstitution(String text) {
-        return text.matches(".*(不换牌|不能换牌|不要换牌|不许换牌|只接受原牌).*");
+        return text.matches(".*(不换牌|不能换牌|不要换牌|不许换牌|不同意换|不接受替代|不接受其他|只能换尺码|只接受原牌).*");
     }
 
     private static boolean deniesMix(String text) {
@@ -187,7 +193,8 @@ record ShoppingGoal(
     }
 
     private static boolean permitsMix(String question, String evidence) {
-        if (deniesMix(question)) return false;
+        if (deniesMix(question) || question.matches(".*(可以吗|可以么|行吗|行么|能不能|可不可以|混牌吗|混搭吗).*"))
+            return false;
         return evidence.matches(".*(混牌|混搭|搭配|搭着|各一包|另一包.*(换|其他|别的)).*");
     }
 

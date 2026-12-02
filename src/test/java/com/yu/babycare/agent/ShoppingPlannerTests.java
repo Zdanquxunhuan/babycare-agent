@@ -283,6 +283,23 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
     }
 
     @Test
+    void askingAboutSubstitutionDoesNotAuthorizeIt() {
+        var ctx = new Context(com.yu.babycare.catalog.Catalog.Filter.empty(), null);
+        var proposed =
+                plan(Intent.PRODUCT, Set.of("绒朵"), null, BrandChoice.ALLOW_ALTERNATIVE, null);
+        String question = "绒朵没货可以换牌吗";
+        var goal = ShoppingGoal.from(question, ctx, proposed, Set.of("绒朵"));
+        assertNotEquals(ShoppingState.Consent.YES, goal.state().substitute());
+        assertThrows(
+                ShoppingGoal.Invalid.class,
+                () ->
+                        goal.edit(
+                                new ShoppingBrain.BrandEdit(
+                                        ShoppingState.Consent.YES, null, null, null, "可以换牌"),
+                                question));
+    }
+
+    @Test
     void brandMinimumMustMatchTheRetainedPacksRatherThanTheTotal() {
         var ctx = new Context(com.yu.babycare.catalog.Catalog.Filter.empty(), null);
         var plan = plan(Intent.PRODUCT, Set.of("绒朵"), null, BrandChoice.PREFER_ORIGINAL, null);

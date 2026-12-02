@@ -197,6 +197,63 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
     }
 
     @Test
+    void recoversARefinedListAfterTwoInvalidModelActions() throws Exception {
+        var p =
+                new Plan(
+                        Intent.PRODUCT,
+                        null,
+                        "纸尿裤",
+                        null,
+                        null,
+                        true,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        2,
+                        null,
+                        null,
+                        false,
+                        null,
+                        null,
+                        null,
+                        null);
+        route(p);
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of("operation", "REFINE_LIST", "evidence", "两包")));
+        steps.add(
+                o ->
+                        action(
+                                "FINALIZE",
+                                Map.of(
+                                        "results",
+                                        List.of(o.path("result").path("resultId").asString()))));
+        ask("买两包纸尿裤");
+        route(plan(Intent.PRODUCT, null, null, null, null));
+        for (int i = 0; i < 2; i++)
+            steps.add(
+                    o ->
+                            action(
+                                    "CHECK_STOCK",
+                                    Map.of(
+                                            "operation",
+                                            "SELECT_ITEM",
+                                            "evidence",
+                                            "L码",
+                                            "phrase",
+                                            "L码")));
+        var reply = ask("要L码的");
+        assertEquals("products", reply.path("type").asString());
+        assertEquals(2, reply.path("quantity").asInt());
+        assertEquals(3, reply.path("products").size()); // the test fixture has one pack of DEMO-008
+        assertTrue(reply.path("trace").toString().contains("执行器收束"));
+    }
+
+    @Test
     void omittedBrandRequiresClarificationBeforeShowingProducts() throws Exception {
         route(plan(Intent.PRODUCT, null, null, null, null));
         steps.add(
@@ -223,6 +280,25 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
         var edit = new ShoppingBrain.BrandEdit(null, ShoppingState.Consent.YES, null, null, "混牌");
         assertThrows(ShoppingGoal.Invalid.class, () -> goal.edit(edit, question));
         assertEquals(ShoppingState.Consent.NO, goal.state().mix());
+    }
+
+    @Test
+    void brandMinimumMustMatchTheRetainedPacksRatherThanTheTotal() {
+        var ctx = new Context(com.yu.babycare.catalog.Catalog.Filter.empty(), null);
+        var plan = plan(Intent.PRODUCT, Set.of("绒朵"), null, BrandChoice.PREFER_ORIGINAL, null);
+        String question = "总共两包，必须留一包绒朵";
+        var goal = ShoppingGoal.from(question, ctx, plan, Set.of("绒朵"));
+        assertThrows(
+                ShoppingGoal.Invalid.class,
+                () ->
+                        goal.edit(
+                                new ShoppingBrain.BrandEdit(null, null, "绒朵", 2, question),
+                                question));
+        assertEquals(
+                1,
+                goal.edit(new ShoppingBrain.BrandEdit(null, null, "绒朵", 1, question), question)
+                        .state()
+                        .minimumPacks());
     }
 
     @Test

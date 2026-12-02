@@ -44,7 +44,14 @@ public class PurchasePlanner {
     }
 
     Guide.Result checkOriginal(Store store, Filter original) {
-        long deadline = System.nanoTime()+timeout.toNanos();
+        return checkOriginal(store, original, System.nanoTime()+timeout.toNanos(), true);
+    }
+
+    Guide.Result verifyOriginal(Store store, Filter original, long deadline) {
+        return checkOriginal(store, original, deadline, false);
+    }
+
+    private Guide.Result checkOriginal(Store store, Filter original, long deadline, boolean planFirstCheck) {
         List<String> trace = new ArrayList<>();
         if (maxSteps < 2 || remainingMillis(deadline)<=0) return new Guide.Result(original,limited(trace));
         var skus = catalog.search(store,original);
@@ -76,7 +83,7 @@ public class PurchasePlanner {
             target = new Filter(original.category(),original.size(),original.budget(),true,original.brands(),original.excluded(),
                 original.quantity(),original.totalBudget(),null,true,original.selectedSku());
         }
-        var reply = run(store,target,trace,deadline,true);
+        var reply = run(store,target,trace,deadline,planFirstCheck);
         var result = new Guide.Reply(reply.type(),detail+reply.text(),reply.products(),reply.citations(),
             reply.quantity(),reply.totals(),reply.trace(),reply.quotes());
         return new Guide.Result(detail.isEmpty() ? original : original.select(null),result);

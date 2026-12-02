@@ -120,6 +120,7 @@ class ShoppingPlanner {
         final Context context;
         final Set<String> unresolved;
         final boolean basketRequest;
+        final boolean basicProduct;
         final GuideOperationLoop.DisplayReference reference;
         final List<ChatMessage> history = new ArrayList<>();
         final Map<String, Offer> candidates = new LinkedHashMap<>();
@@ -139,7 +140,7 @@ class ShoppingPlanner {
         Guide.Result terminal;
         String pending;
         boolean reviewed;
-        int calls = 1, tools, sequence;
+        int calls = 1, tools, sequence, resultNumber;
 
         Turn(
                 String question,
@@ -162,6 +163,10 @@ class ShoppingPlanner {
                                     && (question.contains("混")
                                             || question.contains("买法")
                                             || plan.basket() != null));
+            basicProduct =
+                    (plan.intent() == Intent.PRODUCT || plan.intent() == Intent.PRODUCT_POLICY)
+                            && plan.basket() == null
+                            && !basketRequest;
             unresolved = new LinkedHashSet<>(goal.namedBrands());
             unresolved.removeAll(goal.filter().brands());
             unresolved.removeAll(goal.filter().excluded());
@@ -200,7 +205,7 @@ class ShoppingPlanner {
                     response =
                             brain.next(
                                     history,
-                                    remaining(),
+                                    Math.max(1, remaining() - 500),
                                     operation == null,
                                     !goal.namedBrands().isEmpty()
                                             || "BRAND_CONSENT".equals(goal.state().pending()),
@@ -257,7 +262,7 @@ class ShoppingPlanner {
                     history.add(
                             UserMessage.from(
                                     "上一条未提供有效工具请求。请调用 SEARCH_PRODUCTS 查询，CHECK_STOCK 选款，或使用已有结果编号"
-                                        + " FINALIZE。"));
+                                            + " FINALIZE。"));
                     continue;
                 }
                 history.add(message);
@@ -298,10 +303,8 @@ class ShoppingPlanner {
                         if (ex.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE
                                 && ex.getStatusCode() != HttpStatus.GATEWAY_TIMEOUT) throw ex;
                         // Previously read availability must not be quoted after a failed recheck.
-                        lists.clear();
-                        offers.clear();
+                        invalidateResults();
                         candidates.clear();
-                        cache.clear();
                         observation = Map.of("status", "UNKNOWN", "instruction", "库存待核实");
                         stop = "STOCK_UNKNOWN";
                     }
@@ -344,6 +347,7 @@ class ShoppingPlanner {
             }
             tools += actions.size();
             try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                invalidateResults();
                 var work =
                         refs.stream()
                                 .<java.util.concurrent.Callable<List<Offer>>>map(
@@ -358,24 +362,21 @@ class ShoppingPlanner {
                 for (int i = 0; i < tasks.size(); i++) {
                     Object status;
                     try {
-                        var row = tasks.get(i).get().getFirst();
+                        var rows = tasks.get(i).get();
                         status =
-                                Map.of(
-                                        "status",
-                                        "OK",
-                                        "candidate",
-                                        refs.get(i),
-                                        "stock",
-                                        row.packs());
+                                rows.isEmpty()
+                                        ? Map.of("status", "UNKNOWN", "candidate", refs.get(i))
+                                        : Map.of(
+                                                "status",
+                                                "OK",
+                                                "candidate",
+                                                refs.get(i),
+                                                "stock",
+                                                rows.getFirst().packs());
                     } catch (java.util.concurrent.ExecutionException
                             | java.util.concurrent.CancellationException ex) {
                         status = Map.of("status", "UNKNOWN", "candidate", refs.get(i));
                     }
-                    // A stock recheck supersedes any earlier quote, including when the recheck
-                    // timed out.
-                    offers.clear();
-                    lists.clear();
-                    cache.clear();
                     String oid = "obs" + (++sequence);
                     observations.add(oid);
                     event(
@@ -553,7 +554,7 @@ class ShoppingPlanner {
                                         step.baskets(),
                                         step.phrase(),
                                         step.candidate()));
-                if (cache.containsKey(key)) return cache.get(key);
+                if (action != Action.CHECK_STOCK && cache.containsKey(key)) return cache.get(key);
                 result =
                         switch (action) {
                             case SEARCH_PRODUCTS -> search();
@@ -561,7 +562,7 @@ class ShoppingPlanner {
                             case QUOTE_CANDIDATES -> quote(step.baskets());
                             default -> throw new ShoppingGoal.Invalid("INVALID_ACTION");
                         };
-                cache.put(key, result);
+                if (action != Action.CHECK_STOCK) cache.put(key, result);
             }
             visibleTrace.add("模型动作 · " + action);
             event(
@@ -588,6 +589,7 @@ class ShoppingPlanner {
                     "INCOMPATIBLE_OPERATION");
             if (operation == Operation.REFINE_LIST) {
                 require(!reference.explicitSingleRequest(), "ITEM_REFERENCE_REQUIRES_RESOLUTION");
+                if (singleBrandSearch()) return originalListing();
                 if (goal.state().minimumPacks() == 0
                         && (goal.filter().brandChoice() == null
                                 || goal.filter().brandChoice() == BrandChoice.REQUIRE_ORIGINAL)
@@ -626,10 +628,43 @@ class ShoppingPlanner {
                     goal.filter());
         }
 
+        // A fresh read supersedes even a previously successful quote within this turn.
+        void invalidateResults() {
+            offers.clear();
+            compositions.clear();
+            lists.clear();
+            cache.clear();
+        }
+
+        boolean singleBrandSearch() {
+            var f = goal.filter();
+            return basicProduct
+                    && !f.brands().isEmpty()
+                    && f.brandChoice() != null
+                    && f.category() != null
+                    && f.size() != null
+                    && f.quantity() != null
+                    && f.pendingBudget() == null
+                    && goal.state().minimumPacks() == 0
+                    && goal.state().mix() != ShoppingState.Consent.YES
+                    && (f.brandChoice() != BrandChoice.ALLOW_ALTERNATIVE
+                            || goal.state().substitute() == ShoppingState.Consent.YES);
+        }
+
+        Object originalListing() {
+            var filter = goal.filter().select(null);
+            if (filter.brandChoice() == BrandChoice.SIZE_ONLY)
+                return registerList(
+                        filter, Guide.Reply.message("clarify", "想换成哪个尺码？我会保留原品牌重新查库存。"));
+            var result = purchases.verifyOriginal(store, filter, deadline);
+            return registerList(result.filter(), result.reply());
+        }
+
         Object select(tools.jackson.databind.JsonNode args) {
             if (args.has("candidate")) {
                 var item = candidates.get(args.path("candidate").asString());
                 require(operation == Operation.COMPARE && item != null, "INVALID_CANDIDATE");
+                invalidateResults();
                 var rows = catalog.check(store, List.of(item.sku()), true, remaining());
                 require(!rows.isEmpty(), "UNKNOWN");
                 return Map.of(
@@ -650,6 +685,7 @@ class ShoppingPlanner {
                     goal.state().minimumPacks() == 0
                             || selected.brand().equals(goal.state().minimumBrand()),
                     "BRAND_MINIMUM");
+            invalidateResults();
             return listing(goal.filter().select(sku));
         }
 
@@ -676,7 +712,11 @@ class ShoppingPlanner {
                                 rows,
                                 List.of());
             }
-            String ref = id.substring(0, 8) + "/L" + lists.size();
+            return registerList(filter, reply);
+        }
+
+        Object registerList(Filter filter, Guide.Reply reply) {
+            String ref = id.substring(0, 8) + "/L" + resultNumber++;
             lists.put(ref, new Guide.Result(filter, reply));
             return Map.of(
                     "resultId",
@@ -699,7 +739,7 @@ class ShoppingPlanner {
             var issued = new LinkedHashMap<String, ShoppingQuotes.Quoted>();
             for (int i = 0; i < checked.size(); i++) {
                 var q = checked.get(i);
-                String ref = id.substring(0, 8) + "/Q" + offers.size();
+                String ref = id.substring(0, 8) + "/Q" + resultNumber++;
                 var contents = new LinkedHashMap<String, Integer>();
                 for (var line : baskets.get(i).lines())
                     contents.merge(
@@ -806,9 +846,71 @@ class ShoppingPlanner {
             if (!lists.isEmpty())
                 return delivered(
                         lists.values().stream().reduce((a, b) -> b).orElseThrow(), "executor", why);
+            if (!why.equals("STOCK_UNKNOWN") && canRecoverList()) {
+                try {
+                    var recovery = recoverList();
+                    if (recovery != null) {
+                        if (mode.isPaused(store.id()))
+                            return stopped("stock_manual", StoreStockMode.MANUAL_MESSAGE);
+                        return delivered(recovery, "executor", why);
+                    }
+                } catch (ShoppingGoal.Invalid ex) {
+                    why = ex.getMessage();
+                } catch (StoreStockMode.Paused ex) {
+                    return stopped("stock_manual", StoreStockMode.MANUAL_MESSAGE);
+                } catch (ResponseStatusException ex) {
+                    if (ex.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE
+                            && ex.getStatusCode() != HttpStatus.GATEWAY_TIMEOUT) throw ex;
+                    why = "STOCK_UNKNOWN";
+                }
+            }
             return why.equals("STOCK_UNKNOWN")
                     ? stopped("stock_unavailable", "本轮库存待核实，请稍后重查。")
-                    : stopped("planning_limit", "本轮商品核验未完成，请重试。");
+                    : delivered(
+                            new Guide.Result(
+                                    context.conditions(),
+                                    Guide.Reply.message("planning_limit", "本轮商品核验未完成，请重试。"),
+                                    true),
+                            "executor",
+                            why);
+        }
+
+        // Recover only an ordinary list or a locally resolvable displayed item.
+        // No fallback can originate a basket, grant permission, or reuse an old price.
+        boolean canRecoverList() {
+            return basicProduct
+                    && unresolved.isEmpty()
+                    && goal.filter().brandChoice() == null
+                    && goal.state().minimumPacks() == 0
+                    && goal.state().previousBaskets().isEmpty()
+                    && goal.filter().pendingBudget() == null
+                    && tools < maxTools
+                    && remaining() > 0
+                    && errors.stream()
+                            .noneMatch(e -> e.contains("CONSENT") || e.contains("MINIMUM"));
+        }
+
+        Guide.Result recoverList() {
+            var f = goal.filter();
+            if (reference.ambiguous() && !context.displayedSkus().isEmpty()) {
+                if ("AMBIGUOUS_SELECTION".equals(goal.state().pending())
+                        && f.equals(context.conditions())
+                        && context.displayedSkus().equals(goal.state().pendingSkus())) return null;
+                pending = "AMBIGUOUS_SELECTION";
+                return new Guide.Result(
+                        f,
+                        Guide.Reply.message(
+                                "clarify",
+                                "请确认当前列表中的第几款，共 " + context.displayedSkus().size() + " 款。"));
+            }
+            String sku = reference.resolve(json.createObjectNode().put("phrase", question));
+            if (sku == null
+                    && (reference.explicitSingleRequest() || f.equals(context.conditions())))
+                return null;
+            if (sku != null && !catalog.search(store, f.select(sku)).contains(sku)) return null;
+            tools++;
+            listing(f.select(sku));
+            return lists.values().iterator().next();
         }
 
         Guide.Result stopped(String type, String message) {

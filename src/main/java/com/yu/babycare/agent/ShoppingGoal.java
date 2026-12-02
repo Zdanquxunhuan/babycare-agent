@@ -7,6 +7,7 @@ import com.yu.babycare.catalog.Catalog.*;
 
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** One immutable reduction of the router's proposed slots per turn. */
 record ShoppingGoal(
@@ -125,13 +126,23 @@ record ShoppingGoal(
                             && edit.evidence().matches(".*(换牌|替代|别的牌|其他牌|其它牌|别的品牌|其他品牌).*")
                             && !edit.evidence().matches(".*(不换牌|不能换|不许换|不要换|只能).*"),
                     "SUBSTITUTE_CONSENT_NEEDS_LITERAL_PERMISSION");
-        if (edit.minimumPacks() != null && edit.minimumPacks() > 0) {
-            require(question.matches(".*(至少|保留|留|必须有|起码).*"), "MINIMUM_NEEDS_RETENTION_EVIDENCE");
+        if (edit.minimumPacks() != null || edit.minimumBrand() != null) {
+            require(edit.minimumBrand() != null, "INVALID_BRAND_MINIMUM");
+            var quantity =
+                    Pattern.compile(
+                                    "(?:至少|保留|留|必须有|起码)(?:要|买|有|带|保留|留)?\\s*(?:"
+                                            + Pattern.quote(edit.minimumBrand())
+                                            + "\\s*)?([0-9一二两三四五六七八九十]+)\\s*包")
+                            .matcher(edit.evidence());
+            require(
+                    edit.minimumPacks() != null
+                            && quantity.find()
+                            && Guide.position(quantity.group(1)) == edit.minimumPacks(),
+                    "MINIMUM_NEEDS_RETENTION_EVIDENCE");
             require(
                     edit.minimumBrand() != null
                             && namedBrands.contains(edit.minimumBrand())
                             && edit.evidence().contains(edit.minimumBrand())
-                            && edit.minimumPacks() != null
                             && edit.minimumPacks() >= 1
                             && !filter.excluded().contains(edit.minimumBrand()),
                     "INVALID_BRAND_MINIMUM");

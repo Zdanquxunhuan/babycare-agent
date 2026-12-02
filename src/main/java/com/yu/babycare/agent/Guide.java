@@ -511,7 +511,7 @@ public class Guide {
      * @param number 序号文本 / ordinal text
      * @return 对应整数；无法解析或越界返回 0 / the integer; 0 when unparseable or out of range
      */
-    private static int position(String number) {
+    static int position(String number) {
         if (number.matches("[0-9]+")) {
             try { return Integer.parseInt(number); }
             catch (NumberFormatException outOfRange) { return 0; }

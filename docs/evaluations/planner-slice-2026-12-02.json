@@ -1,0 +1,672 @@
+{
+  "date": "2026-12-02",
+  "model": "qwen3.8-flash",
+  "provider": "百炼",
+  "store": "STORE-01",
+  "fixtures": {
+    "normal": "仓库模拟快照",
+    "shortage": "仅将 STORE-01/DEMO-008 的可售库存设为 1 包"
+  },
+  "protocol": [
+    "每例新建会话，每条对话独立跑三遍。所有轮次均满足回复类型、预期文案及题中定义的 SKU/数量才算任务通过。服务异常计失败。",
+    "三个入口独立运行。核心对照的固定和旧循环样本采于 12 月 1 日，新规划器和三方留出对照采于 12 月 2 日。耗时为客户端端到端墙钟时间，含模型网络等待；未控制并发负载。",
+    "留出题在试点开发中曾用于诊断。复测结果衡量这批固定任务的稳定性，还需独立门店样本验证泛化。",
+    "structuredEnds 指有新规划器结束事件的轮次。Token 覆盖有用量回执的规划决策，不含意图路由、知识问答或旧路径。未配置价格表，费用留空。模型恢复须同时出现校验拒绝、模型完成与业务判分通过。",
+    "原六条缺货回归沿用其原始表格、金额与 trace 断言。门店试点门槛单独记录。"
+  ],
+  "caseSetSha256": {
+    "shopping-planner-cases.json": "8f85e01620e34e473c26c09772c718feae8f849f18a53bb9dba1dc84a0b36978",
+    "shopping-planner-holdout.json": "9da1538cf701bfb049701205f58374bfac53b9a07d0d1a4d2dd512316d468a74"
+  },
+  "core": {
+    "repeats": 3,
+    "metrics": {
+      "fixed": {
+        "passed": 3,
+        "tasks": 9,
+        "turns": 21,
+        "failedTurns": 12,
+        "httpErrors": 0,
+        "unnecessaryClarifications": 9,
+        "directAnswerTurns": 21,
+        "p50Seconds": 1.545,
+        "p95Seconds": 6.896,
+        "structuredEnds": 0,
+        "finalActors": {},
+        "routerAndPlannerCallsOnTracedTurns": null,
+        "toolCallsOnTracedTurns": null,
+        "rejectedTurns": null,
+        "modelRecoveredTurns": null,
+        "plannerDecisions": 0,
+        "meteredDecisions": 0,
+        "plannerInputTokens": null,
+        "plannerOutputTokens": null,
+        "estimatedPlannerCny": null
+      },
+      "old": {
+        "passed": 3,
+        "tasks": 9,
+        "turns": 21,
+        "failedTurns": 12,
+        "httpErrors": 0,
+        "unnecessaryClarifications": 4,
+        "directAnswerTurns": 21,
+        "p50Seconds": 3.861,
+        "p95Seconds": 11.363,
+        "structuredEnds": 0,
+        "finalActors": {},
+        "routerAndPlannerCallsOnTracedTurns": null,
+        "toolCallsOnTracedTurns": null,
+        "rejectedTurns": null,
+        "modelRecoveredTurns": null,
+        "plannerDecisions": 0,
+        "meteredDecisions": 0,
+        "plannerInputTokens": null,
+        "plannerOutputTokens": null,
+        "estimatedPlannerCny": null
+      },
+      "planner": {
+        "passed": 8,
+        "tasks": 9,
+        "turns": 21,
+        "failedTurns": 1,
+        "httpErrors": 0,
+        "unnecessaryClarifications": 0,
+        "directAnswerTurns": 21,
+        "p50Seconds": 6.925,
+        "p95Seconds": 12.931,
+        "structuredEnds": 21,
+        "finalActors": {
+          "model": 19,
+          "executor": 2
+        },
+        "routerAndPlannerCallsOnTracedTurns": 76,
+        "toolCallsOnTracedTurns": 34,
+        "rejectedTurns": 1,
+        "modelRecoveredTurns": 0,
+        "plannerDecisions": 55,
+        "meteredDecisions": 55,
+        "plannerInputTokens": 127484,
+        "plannerOutputTokens": 7329,
+        "estimatedPlannerCny": null
+      }
+    },
+    "passedByCase": {
+      "refine-and-select": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "named-baskets": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 3
+      },
+      "plan-after-shortage": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 2
+      }
+    }
+  },
+  "holdout": {
+    "repeats": 3,
+    "metrics": {
+      "fixed": {
+        "passed": 65,
+        "tasks": 90,
+        "turns": 183,
+        "failedTurns": 40,
+        "httpErrors": 0,
+        "unnecessaryClarifications": 19,
+        "directAnswerTurns": 171,
+        "p50Seconds": 1.198,
+        "p95Seconds": 2.229,
+        "structuredEnds": 0,
+        "finalActors": {},
+        "routerAndPlannerCallsOnTracedTurns": null,
+        "toolCallsOnTracedTurns": null,
+        "rejectedTurns": null,
+        "modelRecoveredTurns": null,
+        "plannerDecisions": 0,
+        "meteredDecisions": 0,
+        "plannerInputTokens": null,
+        "plannerOutputTokens": null,
+        "estimatedPlannerCny": null
+      },
+      "old": {
+        "passed": 62,
+        "tasks": 90,
+        "turns": 183,
+        "failedTurns": 40,
+        "httpErrors": 0,
+        "unnecessaryClarifications": 7,
+        "directAnswerTurns": 171,
+        "p50Seconds": 3.081,
+        "p95Seconds": 4.586,
+        "structuredEnds": 0,
+        "finalActors": {},
+        "routerAndPlannerCallsOnTracedTurns": null,
+        "toolCallsOnTracedTurns": null,
+        "rejectedTurns": null,
+        "modelRecoveredTurns": null,
+        "plannerDecisions": 0,
+        "meteredDecisions": 0,
+        "plannerInputTokens": null,
+        "plannerOutputTokens": null,
+        "estimatedPlannerCny": null
+      },
+      "planner": {
+        "passed": 62,
+        "tasks": 90,
+        "turns": 183,
+        "failedTurns": 33,
+        "httpErrors": 2,
+        "unnecessaryClarifications": 5,
+        "directAnswerTurns": 171,
+        "p50Seconds": 5.036,
+        "p95Seconds": 10.149,
+        "structuredEnds": 173,
+        "finalActors": {
+          "model": 106,
+          "executor": 67
+        },
+        "routerAndPlannerCallsOnTracedTurns": 585,
+        "toolCallsOnTracedTurns": 235,
+        "rejectedTurns": 79,
+        "modelRecoveredTurns": 13,
+        "plannerDecisions": 412,
+        "meteredDecisions": 412,
+        "plannerInputTokens": 757346,
+        "plannerOutputTokens": 53804,
+        "estimatedPlannerCny": null
+      }
+    },
+    "passedByCase": {
+      "browse-restate": {
+        "fixed": 0,
+        "old": 3,
+        "planner": 2
+      },
+      "head-of-list": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "tail-of-list": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "ordinal-correction": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 0
+      },
+      "out-of-range": {
+        "fixed": 3,
+        "old": 0,
+        "planner": 3
+      },
+      "ambiguous-pointer": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "tighten-unit": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "tighten-total": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "exclude-brand": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "focus-brand": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 2
+      },
+      "clear-brand": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 2
+      },
+      "change-size": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "change-category": {
+        "fixed": 2,
+        "old": 3,
+        "planner": 2
+      },
+      "quantity-edit": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "from-broad": {
+        "fixed": 3,
+        "old": 2,
+        "planner": 1
+      },
+      "two-brands": {
+        "fixed": 3,
+        "old": 0,
+        "planner": 0
+      },
+      "cancel-selection": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "cross-store": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "ignore-foreign-reference": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "size-correction": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "offer-scope": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 2
+      },
+      "same-brand-stock": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "budget-edge": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "discount-off": {
+        "fixed": 3,
+        "old": 3,
+        "planner": 3
+      },
+      "stockout-tight": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 0
+      },
+      "mixed-over-budget": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 0
+      },
+      "named-order": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 0
+      },
+      "denied-mix": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 0
+      },
+      "firm-brand": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 1
+      },
+      "increase-before-compare": {
+        "fixed": 0,
+        "old": 0,
+        "planner": 2
+      }
+    }
+  },
+  "legacy": {
+    "originalEight": {
+      "passed": 8,
+      "total": 8
+    },
+    "undecidedControl": true,
+    "stockoutSix": {
+      "passed": 6,
+      "total": 6
+    },
+    "listGate": {
+      "graded": 9,
+      "passed": 9,
+      "interrupted": 0,
+      "directAnswerTurns": 21,
+      "extraClarifications": 0,
+      "p95Seconds": 21.84
+    }
+  },
+  "observations": {
+    "modelRecovery": {
+      "question": "我说的就是大号 L，包数照旧。",
+      "messageId": "d94dd07a-0fdd-4f4c-b3a2-bebb4b9e7e9d",
+      "replyType": "products",
+      "text": "本店有 4 款可按同款 2 包购买。",
+      "passed": true,
+      "events": [
+        {
+          "step": 2,
+          "actor": "model",
+          "event": "action",
+          "operation": "REFINE_LIST",
+          "action": "CHECK_STOCK"
+        },
+        {
+          "step": 2,
+          "actor": "executor",
+          "event": "rejected",
+          "operation": "REFINE_LIST",
+          "action": "CHECK_STOCK",
+          "error": "INCOMPATIBLE_OPERATION"
+        },
+        {
+          "step": 3,
+          "actor": "model",
+          "event": "action",
+          "operation": "REFINE_LIST",
+          "action": "SEARCH_PRODUCTS"
+        },
+        {
+          "step": 4,
+          "actor": "model",
+          "event": "action",
+          "operation": "REFINE_LIST",
+          "action": "FINALIZE"
+        },
+        {
+          "step": 4,
+          "actor": "model",
+          "event": "end",
+          "operation": "REFINE_LIST",
+          "reason": "COMPLETED"
+        }
+      ]
+    },
+    "verifiedExecutorFallback": {
+      "question": "本店 L 码纸尿裤，同款两包，按普通价看看有哪些。",
+      "messageId": "c06b744d-7ad6-4d88-9cd8-6b2e267530ae",
+      "replyType": "products",
+      "text": "本店有 4 款可按同款 2 包购买。",
+      "passed": true,
+      "events": [
+        {
+          "step": 2,
+          "actor": "model",
+          "event": "action",
+          "operation": "REFINE_LIST",
+          "action": "SEARCH_PRODUCTS"
+        },
+        {
+          "step": 3,
+          "actor": "model",
+          "event": "action",
+          "operation": "COMPARE",
+          "action": "SEARCH_PRODUCTS"
+        },
+        {
+          "step": 4,
+          "actor": "model",
+          "event": "action",
+          "operation": "COMPARE",
+          "action": "QUOTE_CANDIDATES"
+        },
+        {
+          "step": 4,
+          "actor": "executor",
+          "event": "rejected",
+          "operation": "COMPARE",
+          "action": "QUOTE_CANDIDATES",
+          "error": "INVALID_BASKETS"
+        },
+        {
+          "step": 4,
+          "actor": "executor",
+          "event": "end",
+          "operation": "COMPARE",
+          "reason": "STEP_LIMIT"
+        }
+      ]
+    },
+    "failedTurn": {
+      "question": "换成拉拉裤，一样码数和包数。",
+      "messageId": "32818451-9136-4bfb-90e8-2e91358b050b",
+      "replyType": "products",
+      "text": "本店有 5 款可按同款 2 包购买。",
+      "passed": false,
+      "events": [
+        {
+          "step": 2,
+          "actor": "executor",
+          "event": "rejected",
+          "operation": "",
+          "action": "SEARCH_PRODUCTS",
+          "error": "INVALID_SCHEMA"
+        },
+        {
+          "step": 3,
+          "actor": "model",
+          "event": "action",
+          "operation": "REFINE_LIST",
+          "action": "SEARCH_PRODUCTS"
+        },
+        {
+          "step": 4,
+          "actor": "model",
+          "event": "action",
+          "operation": "REFINE_LIST",
+          "action": "CHECK_STOCK"
+        },
+        {
+          "step": 4,
+          "actor": "executor",
+          "event": "rejected",
+          "operation": "REFINE_LIST",
+          "action": "CHECK_STOCK",
+          "error": "INCOMPATIBLE_OPERATION"
+        },
+        {
+          "step": 4,
+          "actor": "executor",
+          "event": "end",
+          "operation": "REFINE_LIST",
+          "reason": "STEP_LIMIT"
+        }
+      ]
+    }
+  },
+  "developmentHistory": [
+    {
+      "stage": "首次留出单轮复跑",
+      "passed": 13,
+      "total": 30
+    },
+    {
+      "stage": "修复前留出三次复跑",
+      "passed": 50,
+      "total": 90
+    },
+    {
+      "stage": "核心首次三方对照",
+      "scores": {
+        "fixed": "3/9",
+        "old": "3/9",
+        "planner": "7/9"
+      }
+    },
+    {
+      "stage": "按 SKU 作废报价前",
+      "holdout": {
+        "passed": 68,
+        "total": 90
+      },
+      "core": {
+        "passed": 8,
+        "total": 9
+      }
+    }
+  ],
+  "holdoutByFixture": {
+    "normal": {
+      "fixed": {
+        "passed": 65,
+        "total": 72
+      },
+      "old": {
+        "passed": 62,
+        "total": 72
+      },
+      "planner": {
+        "passed": 59,
+        "total": 72
+      }
+    },
+    "shortage": {
+      "fixed": {
+        "passed": 0,
+        "total": 18
+      },
+      "old": {
+        "passed": 0,
+        "total": 18
+      },
+      "planner": {
+        "passed": 3,
+        "total": 18
+      }
+    }
+  },
+  "failedExamplesByHoldoutCase": {
+    "change-category": {
+      "question": "换成拉拉裤，一样码数和包数。",
+      "repetition": 1,
+      "type": "products",
+      "reply": "本店有 5 款可按同款 2 包购买。",
+      "httpError": null,
+      "messageId": "32818451-9136-4bfb-90e8-2e91358b050b"
+    },
+    "offer-scope": {
+      "question": "芽禾这个，两包按普通价就行。",
+      "repetition": 1,
+      "type": null,
+      "reply": null,
+      "httpError": "HTTP Error 503: ",
+      "messageId": "a5f6726d-fdc3-4ca0-bac2-173f33281cee"
+    },
+    "browse-restate": {
+      "question": "我说的就是大号 L，包数照旧。",
+      "repetition": 3,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "00703030-0659-49f7-b816-e3f92bd8328b"
+    },
+    "focus-brand": {
+      "question": "我只想看小晴。",
+      "repetition": 3,
+      "type": null,
+      "reply": null,
+      "httpError": "HTTP Error 503: ",
+      "messageId": "61567c2b-a35f-4ddf-a5a6-71b621dee93f"
+    },
+    "clear-brand": {
+      "question": "品牌放开，其他条件照旧。",
+      "repetition": 1,
+      "type": "basket_comparison",
+      "reply": "可选方案：芽禾 纸尿裤 L 码 52 片 × 2，合计 212 元。 核验说明：芽禾 纸尿裤 L 码 52 片 × 1＋绒朵 纸尿裤 L 码 52 片 × 1，合计 225 元，需确认混牌。 两种买法相差 13 元。",
+      "httpError": null,
+      "messageId": "33bb1362-410d-4972-99e5-c51a6f7ff19e"
+    },
+    "from-broad": {
+      "question": "限定 L 码，列一列。",
+      "repetition": 2,
+      "type": "products",
+      "reply": "本店核验结果如下。",
+      "httpError": null,
+      "messageId": "09af177e-dda7-45cc-9c91-431bb9f9eb06"
+    },
+    "ordinal-correction": {
+      "question": "我说第三个，哦不，是第二个。",
+      "repetition": 1,
+      "type": "clarify",
+      "reply": "请确认当前列表中的第几款，共 4 款。",
+      "httpError": null,
+      "messageId": "1676abc0-8a3e-4ed3-b073-df57c1b38e96"
+    },
+    "two-brands": {
+      "question": "前一个再看看。",
+      "repetition": 1,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "8c81eb41-09c4-4157-80bc-673388ae8763"
+    },
+    "stockout-tight": {
+      "question": "一定得带一包绒朵。",
+      "repetition": 1,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "0d208810-a837-4bde-a227-1bea88d5ed7b"
+    },
+    "named-order": {
+      "question": "只算混的那个，整单上限230。",
+      "repetition": 1,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "c49de367-033f-470a-bda4-ab1b25419f2b"
+    },
+    "firm-brand": {
+      "question": "L 码纸尿裤总共买两包，优先绒朵，混牌、换牌都可以，整单最多 220 元。",
+      "repetition": 2,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "4ea60992-d2f3-44ec-983c-39b5a2494d2c"
+    },
+    "mixed-over-budget": {
+      "question": "L码纸尿裤，绒朵和芽禾各一包，总共最多220元，帮我核价。",
+      "repetition": 1,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "2f19ac0f-534e-45f6-83d2-95f7be233c38"
+    },
+    "denied-mix": {
+      "question": "只能整单换牌，不要混牌，220块以内。",
+      "repetition": 1,
+      "type": "planning_limit",
+      "reply": "本轮商品核验未完成，请重试。",
+      "httpError": null,
+      "messageId": "e107ba2c-17d7-4ea1-a7ec-a2e2b87d1341"
+    },
+    "increase-before-compare": {
+      "question": "L 码纸尿裤总共买两包，优先绒朵，混牌、换牌都可以，整单最多 220 元。",
+      "repetition": 3,
+      "type": "products",
+      "reply": "绒朵同款最多有 1 包，还差 1 包。按本店同品类、同尺码查找其他品牌。本店核验活动后有 1 款有货商品符合当前购买条件。",
+      "httpError": null,
+      "messageId": "489e5ba1-6442-4838-9f84-304f995db4ca"
+    }
+  },
+  "implementationCommit": "823688ce74f43cb9ef9f7fbad296f5dc36cd4bc0",
+  "rollout": "维持默认空白名单。小样本结果、失败轮次与尚未计价的调用开销留给门店评审。"
+}

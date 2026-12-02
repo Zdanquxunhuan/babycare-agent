@@ -274,4 +274,11 @@ python scripts/eval-shopping-planner.py --fixture normal --repeats 3 --output ta
 python scripts/eval-shopping-planner.py --fixture shortage --repeats 3 --output target/planner-shortage.json
 ```
 
-通过 `--cases docs/evaluations/shopping-planner-holdout.json` 切换题库。对照固定流程时同时清空 `BABYCARE_PLANNER_STORES` 和 `BABYCARE_GUIDE_LOOP_STORES`；仅保留后者即为旧循环。每组输出使用独立文件。服务端按 `messageId` 关联 `shoppingPlanner` 日志中的候选、工具参数、报价、预算与模型/执行器收尾事件。规划调用的费用可通过 `babycare.planner.input-cny-per-million`、`output-cny-per-million`（同前缀）及 `price-version` 配置，未配置价目时只记录供应商返回的 token。一级分流计入整轮调用预算，token 统计目前覆盖规划调用。
+通过 `--cases docs/evaluations/shopping-planner-holdout.json` 切换题库。测试固定流程时，把 `BABYCARE_PLANNER_STORES` 和 `BABYCARE_GUIDE_LOOP_STORES` 都设成 `NONE` 后重启。测试旧循环时保持前者为 `NONE`，把后者设成 `STORE-01`。每组输出使用独立文件。服务端按 `messageId` 关联 `shoppingPlanner` 日志中的候选、工具参数、报价、预算与模型/执行器收尾事件。规划调用的费用可通过 `babycare.planner.input-cny-per-million`、`output-cny-per-million`（同前缀）及 `price-version` 配置，未配置价目时只记录供应商返回的 token。一级分流计入整轮调用预算，token 统计目前覆盖规划调用。
+
+
+评测命令可加 `--trace-log <当前实例日志文件>`。脚本通过本次的消息 ID 记录模型动作、校验、用量和收束原因。对照时，每个入口分别生成普通与缺货两份结果。下例校验题号、重复次数和问题序列，并汇总整段对话通过数、额外追问、单轮 P95 以及可用的模型调用与用量数据。
+
+```powershell
+python scripts/summarize-shopping-planner.py --cases docs/evaluations/shopping-planner-holdout.json --repeats 3 --fixed target/fixed-normal.json target/fixed-shortage.json --old target/old-normal.json target/old-shortage.json --planner target/planner-normal.json target/planner-shortage.json --output target/agent-eval.json
+```

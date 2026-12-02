@@ -1,0 +1,346 @@
+{
+  "provider": "真实百炼",
+  "model": "qwen3.8-flash",
+  "store": "STORE-01",
+  "description": "开发阶段核心场景复跑，每组一次。正常与缺货库存快照隔离。",
+  "runs": [
+    {
+      "case": "refine-and-select",
+      "repetition": 1,
+      "passed": true,
+      "turns": [
+        {
+          "question": "买两包纸尿裤",
+          "messageId": "0c653fff-e353-4ca4-a694-005c079e4dfd",
+          "passed": true,
+          "seconds": 16.898,
+          "type": "products",
+          "text": "本店有 22 款可按同款 2 包购买。",
+          "skus": [
+            "DEMO-001",
+            "DEMO-002",
+            "DEMO-003",
+            "DEMO-004",
+            "DEMO-005",
+            "DEMO-006",
+            "DEMO-008",
+            "DEMO-009",
+            "DEMO-010",
+            "DEMO-011",
+            "DEMO-012",
+            "DEMO-013",
+            "DEMO-014",
+            "DEMO-016",
+            "DEMO-017",
+            "DEMO-018",
+            "DEMO-019",
+            "DEMO-020",
+            "DEMO-021",
+            "DEMO-022",
+            "DEMO-024",
+            "DEMO-025"
+          ],
+          "trace": [
+            "模型动作 · SEARCH_PRODUCTS",
+            "模型动作 · FINALIZE",
+            "本店商品检索 · 25 款候选",
+            "库存核验 · 25 款中有 22 款通过",
+            "完成 · 已核实购买数量及合计",
+            "模型呈现 · COMPLETED · 0c653fff-e353-4ca4-a694-005c079e4dfd"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 6592,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2272,
+              "outputTokens": 112
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 3880,
+              "model": "qwen3.8-flash",
+              "inputTokens": 1942,
+              "outputTokens": 133
+            }
+          ],
+          "finalActor": "model"
+        },
+        {
+          "question": "要 L 码的",
+          "messageId": "913262fc-bfec-4927-ae64-c7ad73aefc8b",
+          "passed": true,
+          "seconds": 6.525,
+          "type": "products",
+          "text": "本店有 4 款可按同款 2 包购买。",
+          "skus": [
+            "DEMO-003",
+            "DEMO-008",
+            "DEMO-013",
+            "DEMO-018"
+          ],
+          "trace": [
+            "模型动作 · SEARCH_PRODUCTS",
+            "模型动作 · FINALIZE",
+            "本店商品检索 · 5 款候选",
+            "库存核验 · 5 款中有 4 款通过",
+            "完成 · 已核实购买数量及合计",
+            "模型呈现 · COMPLETED · 913262fc-bfec-4927-ae64-c7ad73aefc8b"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 2449,
+              "model": "qwen3.8-flash",
+              "inputTokens": 4900,
+              "outputTokens": 92
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 2903,
+              "model": "qwen3.8-flash",
+              "inputTokens": 4549,
+              "outputTokens": 121
+            }
+          ],
+          "finalActor": "model"
+        },
+        {
+          "question": "第二款呢",
+          "messageId": "d2100817-c64a-4a90-8073-e154d43f8099",
+          "passed": true,
+          "seconds": 8.288,
+          "type": "products",
+          "text": "本店有 1 款可按同款 2 包购买。",
+          "skus": [
+            "DEMO-008"
+          ],
+          "trace": [
+            "模型动作 · CHECK_STOCK",
+            "模型动作 · FINALIZE",
+            "本店商品检索 · 1 款候选",
+            "库存核验 · 1 款中有 1 款通过",
+            "完成 · 已核实购买数量及合计",
+            "模型呈现 · COMPLETED · d2100817-c64a-4a90-8073-e154d43f8099"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 2841,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2904,
+              "outputTokens": 146
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 2073,
+              "model": "qwen3.8-flash",
+              "inputTokens": 3087,
+              "outputTokens": 127
+            },
+            {
+              "actor": "model",
+              "step": 4,
+              "modelMs": 2188,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2772,
+              "outputTokens": 104
+            }
+          ],
+          "finalActor": "model"
+        }
+      ]
+    },
+    {
+      "case": "named-baskets",
+      "repetition": 1,
+      "passed": true,
+      "turns": [
+        {
+          "question": "本店 L 码纸尿裤，芽禾两包，和绒朵、芽禾各一包，两种买法哪个便宜？",
+          "messageId": "ade46f3c-062e-4476-8166-b002c9c934fb",
+          "passed": true,
+          "seconds": 19.644,
+          "type": "basket_comparison",
+          "text": "可选方案：芽禾 纸尿裤 L 码 52 片 × 2，合计 212 元。 可选方案：绒朵 纸尿裤 L 码 52 片 × 1＋芽禾 纸尿裤 L 码 52 片 × 1，合计 225 元。 两种买法相差 13 元。",
+          "skus": [],
+          "trace": [
+            "模型动作 · SEARCH_PRODUCTS",
+            "模型动作 · QUOTE_CANDIDATES",
+            "执行器收束 · STEP_LIMIT · ade46f3c-062e-4476-8166-b002c9c934fb"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 9354,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2303,
+              "outputTokens": 177
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 2535,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2520,
+              "outputTokens": 187
+            },
+            {
+              "actor": "model",
+              "step": 4,
+              "modelMs": 2240,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2396,
+              "outputTokens": 162
+            }
+          ],
+          "finalActor": "executor"
+        }
+      ]
+    },
+    {
+      "case": "plan-after-shortage",
+      "repetition": 1,
+      "passed": true,
+      "turns": [
+        {
+          "question": "两包 L 码纸尿裤，一共最多220元，最好绒朵，其他牌子也行，混牌也可以。",
+          "messageId": "4becff24-05d4-4040-a9af-efc22422be30",
+          "passed": true,
+          "seconds": 9.095,
+          "type": "basket_comparison",
+          "text": "可选方案：芽禾 纸尿裤 L 码 52 片 × 2，合计 212 元，预算余 8 元。 核验说明：芽禾 纸尿裤 L 码 52 片 × 1＋绒朵 纸尿裤 L 码 52 片 × 1，合计 225 元，超预算 5 元。 两种买法相差 13 元。",
+          "skus": [],
+          "trace": [
+            "模型动作 · SEARCH_PRODUCTS",
+            "模型动作 · QUOTE_CANDIDATES",
+            "模型动作 · FINALIZE",
+            "模型呈现 · COMPLETED · 4becff24-05d4-4040-a9af-efc22422be30"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 2198,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2326,
+              "outputTokens": 173
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 2050,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2327,
+              "outputTokens": 166
+            },
+            {
+              "actor": "model",
+              "step": 4,
+              "modelMs": 2381,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2661,
+              "outputTokens": 101
+            }
+          ],
+          "finalActor": "model"
+        },
+        {
+          "question": "必须留一包绒朵",
+          "messageId": "da1d9727-88dc-4e0c-a075-10bb65787968",
+          "passed": true,
+          "seconds": 8.932,
+          "type": "basket_comparison",
+          "text": "核验说明：绒朵 纸尿裤 L 码 52 片 × 1＋芽禾 纸尿裤 L 码 52 片 × 1，合计 225 元，超预算 5 元。 核验说明：绒朵 纸尿裤 L 码 52 片 × 1＋小晴 纸尿裤 L 码 52 片 × 1，合计 251 元，超预算 31 元。 两种买法相差 26 元。",
+          "skus": [],
+          "trace": [
+            "模型动作 · SEARCH_PRODUCTS",
+            "模型动作 · QUOTE_CANDIDATES",
+            "模型动作 · FINALIZE",
+            "模型呈现 · COMPLETED · da1d9727-88dc-4e0c-a075-10bb65787968"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 2347,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2304,
+              "outputTokens": 171
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 2346,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2312,
+              "outputTokens": 211
+            },
+            {
+              "actor": "model",
+              "step": 4,
+              "modelMs": 2552,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2710,
+              "outputTokens": 112
+            }
+          ],
+          "finalActor": "model"
+        },
+        {
+          "question": "那最多再加10块",
+          "messageId": "5c4d5626-2007-4805-9afa-c8025481bb21",
+          "passed": true,
+          "seconds": 17.24,
+          "type": "basket_comparison",
+          "text": "可选方案：绒朵 纸尿裤 L 码 52 片 × 1＋芽禾 纸尿裤 L 码 52 片 × 1，合计 225 元，预算余 5 元。",
+          "skus": [],
+          "trace": [
+            "模型动作 · SEARCH_PRODUCTS",
+            "模型动作 · QUOTE_CANDIDATES",
+            "模型动作 · FINALIZE",
+            "模型呈现 · COMPLETED · 5c4d5626-2007-4805-9afa-c8025481bb21"
+          ],
+          "plannerSteps": [
+            {
+              "actor": "model",
+              "step": 2,
+              "modelMs": 2162,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2299,
+              "outputTokens": 133
+            },
+            {
+              "actor": "model",
+              "step": 3,
+              "modelMs": 2994,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2276,
+              "outputTokens": 216
+            },
+            {
+              "actor": "model",
+              "step": 4,
+              "modelMs": 9519,
+              "model": "qwen3.8-flash",
+              "inputTokens": 2643,
+              "outputTokens": 84
+            }
+          ],
+          "finalActor": "model"
+        }
+      ]
+    }
+  ],
+  "earlierFindings": [
+    "初次回放中模型在可展示列表后追问尺码；现允许直接呈现并拒绝无必要的尺码澄清。",
+    "冷启动比较曾缺少篮子总包数；分流明确各一包的整单数量语义。"
+  ]
+}

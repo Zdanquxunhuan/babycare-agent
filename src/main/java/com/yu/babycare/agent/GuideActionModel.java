@@ -144,6 +144,10 @@ class GuideActionModel {
      * @throws TimeoutException 等待超时 / when the wait times out
      */
     AiMessage next(List<ChatMessage> history, List<ToolSpecification> tools, long timeoutMs) throws TimeoutException {
+        return complete(history, tools, timeoutMs).aiMessage();
+    }
+
+    ChatResponse complete(List<ChatMessage> history, List<ToolSpecification> tools, long timeoutMs) throws TimeoutException {
         // 没有可用模型时不发请求，直接让上层收到 503。 / Fail fast with 503 when no model is available.
         if (model == null) throw unavailable();
         var request = ChatRequest.builder().messages(history).toolSpecifications(tools).build();
@@ -151,7 +155,7 @@ class GuideActionModel {
         try {
             pending = model.chatAsync(request);
             // 只在超时窗口内等待；到期抛 TimeoutException。 / Wait only within the timeout window; throw TimeoutException when it expires.
-            return pending.get(timeoutMs, TimeUnit.MILLISECONDS).aiMessage();
+            return pending.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException ex) {
             // 超时是“可预期”的收束信号，原样上抛交给循环处理。 / Timeout is an expected wrap-up signal; rethrow for the loop to handle.
             throw ex;

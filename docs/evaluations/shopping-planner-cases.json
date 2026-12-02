@@ -1,0 +1,12 @@
+[
+  {"id":"refine-and-select","fixture":"normal","turns":[
+    {"q":"买两包纸尿裤","types":["products"],"count":22,"quantity":2},
+    {"q":"要 L 码的","types":["products"],"skus":["DEMO-003","DEMO-008","DEMO-013","DEMO-018"],"quantity":2},
+    {"q":"第二款呢","types":["products"],"skus":["DEMO-008"],"quantity":2}]},
+  {"id":"named-baskets","fixture":"shortage","turns":[
+    {"q":"本店 L 码纸尿裤，芽禾两包，和绒朵、芽禾各一包，两种买法哪个便宜？","types":["basket_comparison"],"contains":["212 元","225 元","相差 13 元"]}]},
+  {"id":"plan-after-shortage","fixture":"shortage","turns":[
+    {"q":"两包 L 码纸尿裤，一共最多220元，最好绒朵，其他牌子也行，混牌也可以。","types":["basket_comparison"],"contains":["212 元","225 元","超预算 5 元"]},
+    {"q":"必须留一包绒朵","types":["basket_comparison"],"contains":["225 元","超预算 5 元"],"excludes":["可选方案：芽禾"]},
+    {"q":"那最多再加10块","refresh":true,"types":["basket_comparison"],"contains":["可选方案","225 元","预算余 5 元"]}]}
+]

@@ -303,7 +303,7 @@ class GuideOperationLoop {
      *   <li>{@link #resolve} 综合原话、序号、品牌与选中态做最终裁决，并用 position 做交叉校验 / fuses wording, ordinal, brand and selection, cross-checking position</li>
      * </ul>
      */
-    private static class DisplayReference {
+    static class DisplayReference {
         private final String question;
         private final LanguageModel.Context context;
         /** 字面序号（如“第2款”“最后一个”），无法判定时为 {@code null} / literal ordinal ("2nd", "the last"); {@code null} when undeterminable. */

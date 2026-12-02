@@ -59,7 +59,10 @@ public interface LanguageModel {
                 null, null, null);
         }
     }
-    record Context(Filter conditions, String pendingQuestion, List<String> displayedSkus, String reviewQuestion, BasketMemory basket) {
+    record Context(Filter conditions, String pendingQuestion, List<String> displayedSkus, String reviewQuestion, BasketMemory basket, ShoppingState shopping) {
+        public Context(Filter conditions,String pendingQuestion,List<String> displayedSkus,String reviewQuestion,BasketMemory basket) {
+            this(conditions,pendingQuestion,displayedSkus,reviewQuestion,basket,null);
+        }
         public Context(Filter conditions,String pendingQuestion,List<String> displayedSkus,String reviewQuestion) {
             this(conditions,pendingQuestion,displayedSkus,reviewQuestion,null);
         }

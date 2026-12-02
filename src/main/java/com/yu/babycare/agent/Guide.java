@@ -183,7 +183,8 @@ public class Guide {
      *   <li>安全意图、门店越权、知识问答三类分支 / safety, cross-store and knowledge branches</li>
      *   <li>槽位校验（包数、金额）后合并出新的 {@link Filter} / validate slots, then merge a new filter</li>
      *   <li>品牌与预算语义的追问 / clarify questions for brands and budget semantics</li>
-     *   <li>已知包数走购买规划，否则做普通目录检索 / purchase planning when quantity is known, catalog lookup otherwise</li>
+     *   <li>门店启用规划器且意图匹配时，交给 {@link ShoppingPlanner} 的工具循环 / hand to {@link ShoppingPlanner} when the store is enabled and the intent matches</li>
+ *   <li>已知包数走购买规划，否则做普通目录检索 / purchase planning when quantity is known, catalog lookup otherwise</li>
      * </ol>
      *
      * @param question 用户原话 / the raw user question
@@ -203,6 +204,8 @@ public class Guide {
         if (StoreSecurity.mentionsOtherStore(store, question)) return denied(previous);
         // 从目录词表里找出问题提到的品牌，稍后用于“要查还是排除”的消歧。 / Collect brand names from the catalog vocabulary; used later to disambiguate include vs exclude.
         var mentioned = catalog.mentionedBrands(store,question);
+        // 规划器启用时用它的 30 秒预算；否则用旧操作循环的预算。一级分流也计入同一条 deadline。
+        // Use the planner's 30s budget when enabled; otherwise the legacy loop's. Routing counts against the same deadline.
         long deadline = shopping.enabled(store) ? shopping.deadline() : loop.deadline(store);
         var plan = deadline == Long.MAX_VALUE ? model.interpret(question, store.id(), context, mentioned)
             : model.interpret(question, store.id(), context, mentioned, GuideOperationLoop.remaining(deadline));
@@ -220,11 +223,15 @@ public class Guide {
             return new Result(previous,hit.map(e -> new Reply("knowledge",e.excerpt(),List.of(),List.of(e)))
                 .orElseGet(() -> Reply.message("no_evidence","现有审核资料不足以回答这个问题。")),false,context.basket(),context.shopping());
         }
+        // 从规划器切回旧路径时，上一轮的硬授权（最低保留/拒绝换牌）不能静默丢失；宁可要求新开对话。
+        // When switching from the planner back to the legacy path, previous hard consents must not silently disappear; ask for a new conversation.
         if (!shopping.enabled(store) && context.shopping()!=null &&
             (context.shopping().minimumPacks()>0 || context.shopping().mix()==ShoppingState.Consent.NO ||
              context.shopping().substitute()==ShoppingState.Consent.NO)) {
             return new Result(previous, Reply.message("clarify","本轮已切回同款查询。请新开对话确认品牌和购买数量。"),true);
         }
+        // 只有门店启用、槽位完整且意图匹配时才交给规划器；其余继续走旧商品路径。
+        // Hand to the planner only when the store is enabled, slots are complete and the intent matches; otherwise keep the legacy path.
         var product = shopping.supports(store, plan)
             ? shopping.answer(question, store, context, plan, deadline)
             : answerProduct(question,store,context,mentioned,plan,deadline);

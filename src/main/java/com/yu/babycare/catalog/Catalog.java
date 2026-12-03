@@ -45,6 +45,16 @@ public class Catalog {
             return new Filter(category,size,budget,inStock,brands,excluded,quantity,totalBudget,pendingBudget,promotions,sku,brandChoice);
         }
 
+        /** 只替换包数，其余条件不变 / Replace the pack count, keeping every other field. */
+        public Filter withQuantity(Integer quantity) {
+            return new Filter(category,size,budget,inStock,brands,excluded,quantity,totalBudget,pendingBudget,promotions,selectedSku,brandChoice);
+        }
+
+        /** 替换总预算并作废已选款，因为旧选中款可能不再满足新上限 / Replace the total cap and drop the selected SKU, which may no longer fit it. */
+        public Filter withTotalBudget(BigDecimal totalBudget) {
+            return new Filter(category,size,budget,inStock,brands,excluded,quantity,totalBudget,pendingBudget,promotions,null,brandChoice);
+        }
+
         public boolean sameProducts(Filter other) {
             return Objects.equals(category,other.category) && Objects.equals(size,other.size)
                 && brands.equals(other.brands) && excluded.equals(other.excluded);

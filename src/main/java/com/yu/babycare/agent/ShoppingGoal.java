@@ -27,6 +27,10 @@ import java.util.regex.Pattern;
  */
 record ShoppingGoal(
         Filter filter, ShoppingState state, Set<String> namedBrands, boolean namedComparison) {
+    private static final Pattern ONE_EACH =
+            Pattern.compile("各[一1]包|一包.{1,16}[加和与＋].{0,8}一包");
+    private static final Pattern RETAIN = Pattern.compile("保留|留一包|至少");
+
     /** 归约或校验失败；错误码会直接反馈给模型或变成追问 / Reduction or validation failure; the code is fed back to the model or becomes a clarification. */
     static final class Invalid extends RuntimeException {
         Invalid(String reason) {
@@ -63,91 +67,67 @@ record ShoppingGoal(
      */
     static ShoppingGoal from(String question, Context context, Plan plan, Set<String> named) {
         Filter f = Guide.merge(context.conditions(), plan, question);
-        if (f.quantity() == null
-                && plan.intent() == Intent.COMPARE
-                && named.size() >= 2
-                && question.matches(".*(各[一1]包|一包.{1,16}[加和与＋].{0,8}一包).*")) {
-            f =
-                    new Filter(
-                            f.category(),
-                            f.size(),
-                            f.budget(),
-                            f.inStock(),
-                            f.brands(),
-                            f.excluded(),
-                            2,
-                            f.totalBudget(),
-                            f.pendingBudget(),
-                            f.promotions(),
-                            f.selectedSku(),
-                            f.brandChoice());
-        }
+        if (f.quantity() == null && onePackEach(plan, question, named)) f = f.withQuantity(2);
         // 品类/尺码/品牌变了，或明确要求清空品牌，就丢掉上一轮的授权状态，避免旧授权污染新条件。
         // If category, size or brands changed, or brands were explicitly cleared, drop last turn's consent state.
-        boolean reset =
-                !Objects.equals(f.category(), context.conditions().category())
-                        || !Objects.equals(f.size(), context.conditions().size())
-                        || !f.brands().equals(context.conditions().brands())
-                        || (plan.clear() != null && plan.clear().contains("brands"));
         ShoppingState state =
-                reset || context.shopping() == null ? ShoppingState.empty() : context.shopping();
+                resetsState(f, context, plan) || context.shopping() == null
+                        ? ShoppingState.empty()
+                        : context.shopping();
         require(f.quantity() == null || f.quantity() > 0, "MISSING_QUANTITY");
         require(
                 !Guide.invalidAmount(f.budget()) && !Guide.invalidAmount(f.totalBudget()),
                 "BUDGET_SCOPE");
+        f = applyExtraBudget(f, context, plan);
+        state = inferConsent(question, plan, state);
+        return new ShoppingGoal(
+                f, state, named, plan.intent() == Intent.COMPARE && named.size() >= 2);
+    }
+
+    /** 比较场景下原话说“各一包”时补包数 / Fill in two packs when a comparison says "one pack each". */
+    private static boolean onePackEach(Plan plan, String question, Set<String> named) {
+        return plan.intent() == Intent.COMPARE && named.size() >= 2 && ONE_EACH.matcher(question).find();
+    }
+
+    /** 条件主体变化时上一轮授权作废 / Prior consent is void when the core conditions change. */
+    private static boolean resetsState(Filter f, Context context, Plan plan) {
+        return !Objects.equals(f.category(), context.conditions().category())
+                || !Objects.equals(f.size(), context.conditions().size())
+                || !f.brands().equals(context.conditions().brands())
+                || (plan.clear() != null && plan.clear().contains("brands"));
+    }
+
+    /** 把本轮的追加预算并入上一轮总预算 / Fold this turn's extra budget into the previous total cap. */
+    private static Filter applyExtraBudget(Filter f, Context context, Plan plan) {
         BigDecimal extra = plan.basket() == null ? null : plan.basket().extraTotal();
-        if (extra != null) {
-            BigDecimal old = context.conditions().totalBudget();
-            require(
-                    old != null
-                            && plan.totalBudget() == null
-                            && plan.budget() == null
-                            && !Guide.invalidAmount(extra)
-                            && !Guide.invalidAmount(old.add(extra)),
-                    "BUDGET_SCOPE");
-            f = copy(f, f.brands(), f.brandChoice(), old.add(extra), null);
-        }
+        if (extra == null) return f;
+        BigDecimal old = context.conditions().totalBudget();
+        require(
+                old != null
+                        && plan.totalBudget() == null
+                        && plan.budget() == null
+                        && !Guide.invalidAmount(extra)
+                        && !Guide.invalidAmount(old.add(extra)),
+                "BUDGET_SCOPE");
+        return f.withTotalBudget(old.add(extra));
+    }
+
+    /** 从原话推断换牌/混牌同意，明确拒绝优先 / Infer substitution/mix consent from the raw text; explicit refusal wins. */
+    private static ShoppingState inferConsent(String question, Plan plan, ShoppingState state) {
         // “保留/留一包/至少”才算保留原牌；单纯说“最好某牌”只是偏好，会重置为无授权。
         // Only "keep/retain/at least" counts as retention; a mere preference resets consent.
         if ((plan.brandChoice() == BrandChoice.REQUIRE_ORIGINAL
-                        && !question.matches(".*(保留|留一包|至少).*"))
+                        && !RETAIN.matcher(question).find())
                 || plan.brandChoice() == BrandChoice.SIZE_ONLY)
-            state = new ShoppingState(NO, NO, null, 0, null, null, null);
+            state = ShoppingState.empty().withConsent(NO, NO);
         if (plan.brandChoice() == BrandChoice.ALLOW_ALTERNATIVE
                 && permitsSubstitution(question, question))
-            state =
-                    new ShoppingState(
-                            YES,
-                            state.mix(),
-                            state.minimumBrand(),
-                            state.minimumPacks(),
-                            null,
-                            null,
-                            null);
+            state = state.withConsent(YES, state.mix());
         // 明确拒绝优先于模型给出的同意：原话说“不换牌”，就覆盖任何 YES。
         // Explicit refusal overrides model consent: "no substitution" beats any YES.
-        if (deniesSubstitution(question))
-            state =
-                    new ShoppingState(
-                            NO,
-                            state.mix(),
-                            state.minimumBrand(),
-                            state.minimumPacks(),
-                            null,
-                            null,
-                            null);
-        if (deniesMix(question))
-            state =
-                    new ShoppingState(
-                            state.substitute(),
-                            NO,
-                            state.minimumBrand(),
-                            state.minimumPacks(),
-                            null,
-                            null,
-                            null);
-        return new ShoppingGoal(
-                f, state, named, plan.intent() == Intent.COMPARE && named.size() >= 2);
+        if (deniesSubstitution(question)) state = state.withConsent(NO, state.mix());
+        if (deniesMix(question)) state = state.withConsent(state.substitute(), NO);
+        return state;
     }
 
     /**

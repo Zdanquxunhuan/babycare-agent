@@ -18,7 +18,7 @@ import static org.mockito.Mockito.*;
 
 @ActiveProfiles("default")
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties={"babycare.demo-password=guide-test","babycare.guide-loop.stores=STORE-01",
+    properties={"babycare.demo-password=guide-test","babycare.guide-loop.stores=STORE-01","babycare.planner.stores=off",
         "spring.datasource.url=jdbc:h2:mem:live-guide-loop;MODE=PostgreSQL"})
 @EnabledIfEnvironmentVariable(named="BABYCARE_LIVE_LOOP", matches="1")
 class LiveGuideOperationLoopTests extends GuideHttpTestClient {

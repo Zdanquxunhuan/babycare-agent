@@ -285,7 +285,7 @@ token 数据当前可得但被丢弃：`GuideActionModel.next` 只取 `ChatRespo
 
 | 配置 | 默认 | 含义 |
 |---|---|---|
-| `babycare.planner.stores` | 空（新规划器关闭） | 启用规划器的门店白名单；移出即回切 |
+| `babycare.planner.stores` | `STORE-01`（直营店） | 启用规划器的门店白名单；设 `off` 或移出即回切 |
 | `babycare.planner.max-steps` | 4 | 每轮模型调用上限（含意图路由） |
 | `babycare.planner.max-tools` | 6 | 每轮只读工具调用上限 |
 | `babycare.planner.timeout` | 30s | 整轮共用截止时间 |

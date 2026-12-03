@@ -54,6 +54,12 @@ public record ShoppingState(
         return new ShoppingState(null, null, null, 0, null, null, null);
     }
 
+    /** 只改同意位、保留最低保留，并丢弃本轮临时字段 / Change consent only, keep the minimum-retention fields and drop this turn's transient fields. */
+    ShoppingState withConsent(Consent substitute, Consent mix) {
+        return new ShoppingState(
+                substitute, mix, minimumBrand, minimumPacks, null, null, null);
+    }
+
     ShoppingState end(
             String operation,
             String reason,

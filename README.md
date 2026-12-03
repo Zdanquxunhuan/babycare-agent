@@ -257,12 +257,13 @@ python scripts/eval-guide.py --basket
 
 ### 独立商品导购规划器
 
-按门店启用。项目使用 JDK 21。在 PowerShell 中启动模拟直营店试点：
+按门店启用，默认已对模拟直营店 `STORE-01` 开启。项目使用 JDK 21，直接启动即可：
 
 ```powershell
-$env:BABYCARE_PLANNER_STORES = "STORE-01"
 .\mvnw.cmd spring-boot:run
 ```
+
+需要回切固定流程时，启动前设置 `$env:BABYCARE_PLANNER_STORES = "off"`。
 
 在导购工作台以直营店账号 `direct` 发起对话。普通快照可问“买两包纸尿裤 → 要 L 码的 → 第二款呢”。演示缺货时，复制 `fixtures/catalog-demo.json`，只把副本中 `DEMO-008` 在 `STORE-01` 的 `available_packs` 改为 1，用 `BABYCARE_STOCK_SOURCE` 指向副本并重启。问“L 码纸尿裤两包，一共最多 220 元，最好绒朵，换牌、混牌都可以”，再说“必须留一包绒朵”，最后刷新页面问“最多再加 10 块”。只读本店模拟 POS；实际报价以当轮库存及活动为准。
 

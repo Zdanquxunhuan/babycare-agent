@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.1.0 http://maven.apache.org/xsd/settings-1.1.0.xsd" xmlns="http://maven.apache.org/SETTINGS/1.1.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><localRepository>E:\Repositories\Maven</localRepository>
+
+  <servers>
+    <server>
+      <username>admin</username>
+      <password>admin</password>
+      <id>libs-release</id>
+    </server>
+    <server>
+      <username>admin</username>
+      <password>admin</password>
+      <id>snapshots</id>
+    </server>
+	  <server>
+      <username>admin</username>
+      <password>admin</password>
+      <id>libs-snapshot</id>
+    </server>
+	<server>
+      <username>admin</username>
+      <password>admin</password>
+      <id>dockers-io</id>
+    </server>
+
+  </servers>
+  <mirrors>
+  	<mirror>
+		<id>nexus</id>
+		<name>nexus</name>
+		<url>http://nexus.huoban168.com.cn/repository/libs-public</url>
+		<mirrorOf>*</mirrorOf>
+	</mirror>
+
+  	<mirror>
+        <id>central</id>
+        <mirrorOf>central</mirrorOf>
+        <url>http://maven.aliyun.com/nexus/content/groups/public/</url>
+    </mirror>
+
+  </mirrors>
+  <profiles>
+
+	<profile>
+	<id>artifactory</id>
+	<repositories>
+        <repository>
+          <id>release</id>
+          <name>libs-release</name>
+          <url>http://nexus.huoban168.com.cn/repository/libs-release</url>
+        </repository>
+
+        <repository>
+          <snapshots />
+          <id>snapshots</id>
+          <name>libs-snapshot</name>
+          <url>http://nexus.huoban168.com.cn/repository/libs-snapshot</url>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+		
+		<pluginRepository>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+          <id>release</id>
+          <name>libs-release</name>
+          <url>http://nexus.huoban168.com.cn/repository/libs-release</url>
+        </pluginRepository>
+		
+        <pluginRepository>
+          <snapshots />
+          <id>snapshots</id>
+          <name>libs-snapshot</name>
+          <url>http://nexus.huoban168.com.cn/repository/libs-snapshot</url>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+
+	
+  </profiles>
+  <activeProfiles>
+    <activeProfile>artifactory</activeProfile>
+  </activeProfiles>
+  <pluginGroups>
+	<pluginGroup>com.spotify</pluginGroup>
+	<pluginGroup>org.pentaho.maven.plugins</pluginGroup>
+    <pluginGroup>com.pentaho.maven.plugins</pluginGroup>
+    <pluginGroup>com.github.spotbugs</pluginGroup>	
+  </pluginGroups>
+</settings>

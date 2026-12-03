@@ -30,7 +30,7 @@ import tools.jackson.databind.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={"babycare.guide-loop.stores=off","babycare.demo-password=guide-test","babycare.ops-password=ops-test",
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={"babycare.planner.stores=off","babycare.guide-loop.stores=off","babycare.demo-password=guide-test","babycare.ops-password=ops-test",
     "BABYCARE_DIRECT_REVIEW_PASSWORD=direct-review-test","BABYCARE_FRANCHISE_REVIEW_PASSWORD=franchise-review-test"})
 class GuideAcceptanceTests extends GuideHttpTestClient {
     @TestBean Clock storeClock;

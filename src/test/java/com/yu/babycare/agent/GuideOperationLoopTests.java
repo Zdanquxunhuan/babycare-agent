@@ -28,7 +28,7 @@ import static org.mockito.Mockito.*;
 
 @ActiveProfiles("default")
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties={"babycare.demo-password=guide-test",
+    properties={"babycare.demo-password=guide-test","babycare.planner.stores=off",
         "spring.datasource.url=jdbc:h2:mem:guide-loop-test;MODE=PostgreSQL"})
 class GuideOperationLoopTests extends GuideHttpTestClient {
     @MockitoBean LanguageModel router;

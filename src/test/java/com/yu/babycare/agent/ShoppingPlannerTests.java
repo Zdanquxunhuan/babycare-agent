@@ -24,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Function;
 
 @ActiveProfiles("default")
@@ -31,7 +32,9 @@ import java.util.function.Function;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "babycare.demo-password=guide-test",
-            "babycare.planner.stores=STORE-01",
+            "babycare.ops-password=ops-test",
+            "BABYCARE_DIRECT_REVIEW_PASSWORD=direct-review-test",
+            "BABYCARE_FRANCHISE_REVIEW_PASSWORD=franchise-review-test",
             "spring.datasource.url=jdbc:h2:mem:shopping;MODE=PostgreSQL"
         })
 class ShoppingPlannerTests extends GuideHttpTestClient {
@@ -58,11 +61,8 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
         when(brain.next(
                         anyList(),
                         anyLong(),
-                        anyBoolean(),
-                        anyBoolean(),
-                        anyBoolean(),
-                        anyBoolean(),
-                        anyBoolean()))
+                        any(),
+                        any()))
                 .thenAnswer(
                         call -> {
                             List<ChatMessage> history = call.getArgument(0);
@@ -275,6 +275,7 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
                                                 "evidence",
                                                 "换牌、混牌都可以"))));
         var unrelated = new java.util.concurrent.atomic.AtomicReference<String>();
+        var refsBySku = new java.util.concurrent.atomic.AtomicReference<Map<String, String>>();
         steps.add(
                 o -> {
                     var refs = o.path("result").path("candidates").propertyNames();
@@ -283,6 +284,9 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
                                     .filter(ref -> ref.endsWith("DEMO-013"))
                                     .findFirst()
                                     .orElseThrow());
+                    var bySku = new HashMap<String, String>();
+                    for (String ref : refs) bySku.put(ref.substring(ref.indexOf('-') + 1), ref);
+                    refsBySku.set(bySku);
                     String single =
                             refs.stream()
                                     .filter(ref -> ref.endsWith("DEMO-003"))
@@ -303,6 +307,14 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
                                                                     2))))));
                 });
         steps.add(o -> action("CHECK_STOCK", Map.of("candidate", unrelated.get())));
+        // 用 4 次互不依赖的库存核验填满 7 步预算，验证收束仍保留已核验报价。
+        // Fill the 7-step budget with independent stock checks; wrap-up must keep the verified quote.
+        for (String sku : List.of("DEMO-008", "DEMO-018", "DEMO-023"))
+            steps.add(
+                    o ->
+                            action(
+                                    "CHECK_STOCK",
+                                    Map.of("candidate", refsBySku.get().get(sku))));
         var reply = ask(question);
         assertEquals("basket_comparison", reply.path("type").asString());
         assertTrue(reply.path("text").asString().contains("212 元"));
@@ -426,5 +438,371 @@ class ShoppingPlannerTests extends GuideHttpTestClient {
                                         List.of("old/Q0"))));
         steps.add(o -> action("FINALIZE", Map.of("results", List.of("old/Q0"))));
         assertEquals("planning_limit", ask("上次的呢").path("type").asString());
+    }
+
+    private static Plan tailoredPlan(
+            Intent intent,
+            Integer quantity,
+            BigDecimal budget,
+            BigDecimal totalBudget,
+            Scope scope,
+            BasketEdit basket) {
+        return new Plan(
+                intent, null, "纸尿裤", "L", budget, true, null, null, null, null, null, quantity,
+                totalBudget, scope, false, null, null, null, basket);
+    }
+
+    @Test
+    void nonPositivePackCountAsksForAPositiveIntegerBeforeTheLoop() throws Exception {
+        route(tailoredPlan(Intent.PRODUCT, 0, null, null, null, null));
+        var reply = ask("买0包L码纸尿裤");
+        assertEquals("clarify", reply.path("type").asString(), reply::toString);
+        assertTrue(reply.path("text").asString().contains("大于零"), reply::toString);
+        verify(brain, never())
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void invalidBudgetAsksForANonNegativeAmountBeforeTheLoop() throws Exception {
+        route(tailoredPlan(Intent.PRODUCT, 2, null, new BigDecimal("-1"), Scope.TOTAL, null));
+        var reply = ask("两包L码纸尿裤，总预算-1元");
+        assertEquals("clarify", reply.path("type").asString(), reply::toString);
+        assertTrue(reply.path("text").asString().contains("非负"), reply::toString);
+        verify(brain, never())
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void extraBudgetWithoutABaseTotalAsksForTheOriginalBudget() throws Exception {
+        route(
+                tailoredPlan(
+                        Intent.CONTINUE_BASKET,
+                        2,
+                        null,
+                        null,
+                        null,
+                        new BasketEdit(null, BigDecimal.TEN, null)));
+        var reply = ask("两包L码纸尿裤，再加10块");
+        assertEquals("clarify", reply.path("type").asString(), reply::toString);
+        assertTrue(reply.path("text").asString().contains("原来的总预算"), reply::toString);
+        verify(brain, never())
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void missingFieldNoteIsCarriedWithPlannerResults() throws Exception {
+        route(missingFieldPlan(Intent.PRODUCT, 2, "柔软度"));
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of("operation", "REFINE_LIST", "evidence", "L码")));
+        steps.add(
+                o ->
+                        action(
+                                "FINALIZE",
+                                Map.of(
+                                        "results",
+                                        List.of(o.path("result").path("resultId").asString()))));
+        var reply = ask("两包L码纸尿裤，柔软度怎么样");
+        assertEquals("products", reply.path("type").asString(), reply::toString);
+        assertTrue(
+                reply.path("text").asString().contains("现有资料缺少可核实的“柔软度”信息"),
+                reply::toString);
+        // 缺失属性不再挡在规划器外：本轮应由工具循环处理，而不是回落到旧路径。
+        verify(brain, times(2))
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void missingFieldNoteSkipsClarifications() throws Exception {
+        route(missingFieldPlan(Intent.PRODUCT, null, "柔软度"));
+        steps.add(
+                o ->
+                        action(
+                                "ASK_CLARIFICATION",
+                                Map.of(
+                                        "operation",
+                                        "ASK",
+                                        "evidence",
+                                        "柔软度怎么样",
+                                        "reason",
+                                        "MISSING_QUANTITY")));
+        var reply = ask("纸尿裤柔软度怎么样");
+        assertEquals("clarify", reply.path("type").asString(), reply::toString);
+        assertFalse(reply.path("text").asString().contains("现有资料缺少"), reply::toString);
+    }
+
+    private static Plan missingFieldPlan(Intent intent, Integer quantity, String missingField) {
+        return new Plan(
+                intent, null, "纸尿裤", "L", null, true, null, null, null, null, missingField,
+                quantity, null, null, false, null, null, null, null);
+    }
+
+    private static Plan recommended(String size) {
+        return new Plan(
+                Intent.RECOMMEND_SIZE,
+                null,
+                "纸尿裤",
+                size,
+                null,
+                true,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+    }
+
+    @Test
+    void recommendSizeWithoutSizeClarifiesBeforeTheLoop() throws Exception {
+        route(recommended(null));
+        var reply = ask("推荐一款纸尿裤");
+        assertEquals("clarify", reply.path("type").asString(), reply::toString);
+        assertTrue(reply.path("text").asString().contains("尺码"));
+        verify(brain, never())
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void recommendSizeWithSizeRunsThePlanner() throws Exception {
+        route(recommended("L"));
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of("operation", "REFINE_LIST", "evidence", "L码纸尿裤")));
+        steps.add(
+                o ->
+                        action(
+                                "FINALIZE",
+                                Map.of(
+                                        "results",
+                                        List.of(o.path("result").path("resultId").asString()))));
+        var reply = ask("推荐L码纸尿裤");
+        assertEquals("products", reply.path("type").asString(), reply::toString);
+        verify(brain, times(2))
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void reviewDraftStaysLocalWhilePlannerIsEnabled() throws Exception {
+        route(plan(Intent.PRODUCT, null, null, null, null));
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of("operation", "REFINE_LIST", "evidence", "L码")));
+        steps.add(
+                o ->
+                        action(
+                                "FINALIZE",
+                                Map.of(
+                                        "results",
+                                        List.of(o.path("result").path("resultId").asString()))));
+        var listed = ask("买两包L码纸尿裤");
+        assertEquals("products", listed.path("type").asString(), listed::toString);
+        String second = listed.path("products").path(1).path("sku").asString();
+        route(plan(Intent.REVIEW, null, null, null, null));
+        var draft = ask("第二款申请售后");
+        assertEquals("review_draft", draft.path("type").asString(), draft::toString);
+        assertEquals(second, draft.path("reviewDraft").path("sku").asString());
+        // REVIEW 在规划器分叉前处理：只有列表轮消耗模型决策，复核轮不进入工具循环。
+        verify(brain, times(2))
+                .next(
+                        anyList(),
+                        anyLong(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void productAnswerMergesVisiblePolicyClause() throws Exception {
+        authenticate("ops", "ops-test");
+        String key = "policy-" + UUID.randomUUID();
+        String family = "/api/ops/policies/" + key;
+        ok(
+                request(
+                        "POST",
+                        "/api/ops/policies",
+                        "application/json",
+                        json.writeValueAsString(
+                                Map.of(
+                                        "key",
+                                        key,
+                                        "title",
+                                        "模拟售后政策",
+                                        "scope",
+                                        "STORE-01",
+                                        "markdown",
+                                        Files.readString(
+                                                Path.of("fixtures/policies/returns-v2.md"))))));
+        assertEquals(204, request("POST", family + "/1/publish", null, null).statusCode());
+        login("direct");
+
+        String question = "芽禾两包L码纸尿裤，拆了一包还能退吗？";
+        route(
+                new Plan(
+                        Intent.PRODUCT_POLICY,
+                        null,
+                        "纸尿裤",
+                        "L",
+                        null,
+                        true,
+                        Set.of("芽禾"),
+                        null,
+                        null,
+                        null,
+                        null,
+                        2,
+                        null,
+                        null,
+                        false,
+                        null,
+                        "拆了一包还能退吗？",
+                        BrandChoice.REQUIRE_ORIGINAL));
+        when(router.selectEvidence(anyString(), anyList()))
+                .thenAnswer(
+                        call -> {
+                            List<com.yu.babycare.knowledge.Knowledge.Evidence> hits =
+                                    call.getArgument(1);
+                            return hits.stream()
+                                    .filter(e -> e.section().contains("已拆包"))
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .id();
+                        });
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of("operation", "REFINE_LIST", "evidence", question)));
+        steps.add(
+                o ->
+                        action(
+                                "FINALIZE",
+                                Map.of(
+                                        "results",
+                                        List.of(o.path("result").path("resultId").asString()))));
+        var reply = ask(question);
+        assertEquals("products", reply.path("type").asString(), reply::toString);
+        assertEquals(1, reply.path("citations").size(), reply::toString);
+        assertTrue(reply.path("policyText").asString().contains("照片"), reply::toString);
+    }
+
+    @Test
+    void humanReviewLifecycleIsConfirmedOnceAndStoreScoped() throws Exception {
+        String listedQuestion = "芽禾两包L码纸尿裤多少钱";
+        route(plan(Intent.PRODUCT, Set.of("芽禾"), null, BrandChoice.REQUIRE_ORIGINAL, null));
+        steps.add(
+                o ->
+                        action(
+                                "SEARCH_PRODUCTS",
+                                Map.of(
+                                        "operation",
+                                        "REFINE_LIST",
+                                        "evidence",
+                                        listedQuestion)));
+        steps.add(
+                o ->
+                        action(
+                                "FINALIZE",
+                                Map.of(
+                                        "results",
+                                        List.of(o.path("result").path("resultId").asString()))));
+        var listed = ask(listedQuestion);
+        assertEquals("products", listed.path("type").asString(), listed::toString);
+        assertEquals("DEMO-003", listed.path("products").path(0).path("sku").asString());
+        int total = listed.path("totals").path("DEMO-003").asInt();
+        assertTrue(total > 0, listed::toString);
+
+        route(plan(Intent.REVIEW, null, null, null, null));
+        var draft = ask("帮我把这款的拆包问题交给售后");
+        assertEquals("review_draft", draft.path("type").asString(), draft::toString);
+        assertEquals("DEMO-003", draft.path("reviewDraft").path("sku").asString());
+        assertEquals(total, draft.path("reviewDraft").path("quotedTotal").asInt());
+
+        String source = "/api/conversations/" + chat;
+        var view = ok(request("GET", source, null, null));
+        assertEquals(0, view.path("reviews").size());
+        String prefix = source + "/messages/";
+        String confirm = prefix + view.path("turns").path(1).path("messageId").asString() + "/review";
+        assertEquals(
+                400,
+                request(
+                                "POST",
+                                prefix + view.path("turns").path(0).path("messageId").asString() + "/review",
+                                "application/json",
+                                "{}")
+                        .statusCode());
+        assertEquals(
+                409,
+                request("POST", confirm, "application/json", "{\"evidenceId\":\"stale\"}")
+                        .statusCode());
+        String id;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<String> submit =
+                    () -> ok(request("POST", confirm, "application/json", "{}")).path("id").asString();
+            var first = pool.submit(submit);
+            var second = pool.submit(submit);
+            id = first.get();
+            assertEquals(id, second.get());
+        }
+        assertEquals(1, ok(request("GET", source, null, null)).path("reviews").size());
+        String answerPath = "/api/reviewer/requests/" + id + "/answer";
+        String body = json.writeValueAsString(Map.of("answer", "请补充包装批次和照片"));
+        assertEquals(403, request("POST", answerPath, "application/json", body).statusCode());
+        authenticate("franchise", "guide-test");
+        assertEquals(404, request("GET", source, null, null).statusCode());
+        assertEquals(404, request("POST", confirm, "application/json", "{}").statusCode());
+        assertFalse(ok(request("GET", "/api/my-reviews", null, null)).toString().contains(id));
+        authenticate("franchise-reviewer", "franchise-review-test");
+        assertFalse(ok(request("GET", "/api/reviewer/requests", null, null)).toString().contains(id));
+        assertEquals(404, request("POST", answerPath, "application/json", body).statusCode());
+        authenticate("direct-reviewer", "direct-review-test");
+        assertTrue(ok(request("GET", "/api/reviewer/requests", null, null)).toString().contains(id));
+        assertEquals(204, request("POST", answerPath, "application/json", body).statusCode());
+        assertEquals(204, request("POST", answerPath, "application/json", body).statusCode());
+        assertEquals(
+                409,
+                request("POST", answerPath, "application/json", "{\"answer\":\"改答\"}").statusCode());
+        assertFalse(ok(request("GET", "/api/reviewer/requests", null, null)).toString().contains(id));
+        authenticate("direct", "guide-test");
+        var completed = ok(request("GET", source, null, null)).path("reviews").path(0);
+        assertEquals("ANSWERED", completed.path("status").asString());
+        assertEquals("请补充包装批次和照片", completed.path("answer").asString());
+        ok(request("POST", "/api/conversations", null, null));
+        assertTrue(ok(request("GET", "/api/my-reviews", null, null)).toString().contains(id));
     }
 }

@@ -11,10 +11,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
-import java.util.Set;
 
 /**
- * 按门店启用的商品导购规划器 / Store-scoped product shopping planner.
+ * 商品导购规划器 / Product shopping planner.
  *
  * <p>门面只负责配置、准入与装配：模型选动作、执行器查事实的受控循环由
  * {@link ShoppingTurnJob} 执行；句柄、校验、工具和收束分别在 {@link HandleRegistry}、
@@ -45,7 +44,6 @@ class ShoppingPlanner {
     private final PurchasePlanner purchases;
     private final StoreStockMode mode;
     private final ObjectMapper json;
-    private final Set<String> stores;
     private final int maxSteps, maxTools;
     private final Duration timeout;
     private final boolean trace, selfCheck;
@@ -59,8 +57,7 @@ class ShoppingPlanner {
             PurchasePlanner purchases,
             StoreStockMode mode,
             ObjectMapper json,
-            @Value("${babycare.planner.stores:}") Set<String> stores,
-            @Value("${babycare.planner.max-steps:4}") int maxSteps,
+            @Value("${babycare.planner.max-steps:7}") int maxSteps,
             @Value("${babycare.planner.max-tools:6}") int maxTools,
             @Value("${babycare.planner.timeout:30s}") Duration timeout,
             @Value("${babycare.planner.trace:true}") boolean trace,
@@ -76,7 +73,6 @@ class ShoppingPlanner {
         this.purchases = purchases;
         this.mode = mode;
         this.json = json;
-        this.stores = Set.copyOf(stores);
         this.maxSteps = maxSteps;
         this.maxTools = maxTools;
         this.timeout = timeout;
@@ -85,33 +81,6 @@ class ShoppingPlanner {
         this.inputRate = inputRate;
         this.outputRate = outputRate;
         this.priceVersion = priceVersion;
-    }
-
-    /**
-     * 该门店是否启用本规划器 / Whether this store uses the planner.
-     *
-     * <p>只有白名单内的门店才会走模型工具循环；其他门店仍走确定性的旧路径。
-     * Only whitelisted stores enter the model tool loop; other stores keep the deterministic legacy path.
-     */
-    boolean enabled(Store store) {
-        return stores.contains(store.id());
-    }
-
-    /**
-     * 该计划是否适合交给规划器 / Whether this plan is eligible for the planner.
-     *
-     * <p>三个条件同时满足才接管：门店已启用、路由没有缺失槽位、意图属于商品/比较/混搭/续办。
-     * 缺一不可，避免把知识问答、风险或尺码推荐误送进工具循环。
-     * All three must hold: the store is enabled, routing has no missing slot, and the intent is a
-     * product/comparison/basket one. This keeps knowledge, risk and size-recommendation intents out.
-     */
-    boolean supports(Store store, Plan plan) {
-        return enabled(store)
-                && plan.missingField() == null
-                && switch (plan.intent()) {
-                    case PRODUCT, PRODUCT_POLICY, COMPARE, MIXED_BASKET, CONTINUE_BASKET -> true;
-                    default -> false;
-                };
     }
 
     /**
@@ -143,17 +112,20 @@ class ShoppingPlanner {
                     context.conditions(),
                     Guide.Reply.message("stock_manual", StoreStockMode.MANUAL_MESSAGE),
                     true);
-        // 先把原话归约成目标；条件不完整就在这里追问，不进入工具循环。
-        // Reduce the goal first; incomplete conditions are clarified before any tool runs.
+        // 先把原话归约成目标；条件不完整就在这里按错误码追问，不进入工具循环。
+        // Reduce the goal first; incomplete conditions are clarified by error code before any tool runs.
         ShoppingGoal goal;
         try {
             goal =
                     ShoppingGoal.from(
                             question, context, plan, catalog.mentionedBrands(store, question));
         } catch (ShoppingGoal.Invalid invalid) {
-            return new Guide.Result(
-                    context.conditions(), Guide.Reply.message("clarify", "请确认购买包数和预算口径。"), true);
+            return clarify(invalid, context.conditions());
         }
+        // 尺码推荐缺少尺码时无法给出候选，先追问，不进入工具循环。
+        // A size recommendation without a size cannot produce candidates, so ask before the loop.
+        if (plan.intent() == Intent.RECOMMEND_SIZE && goal.filter().size() == null)
+            return askForSize(goal);
         // 装配顺序固定：状态 → 句柄 → 上下文 → 共享服务 → 工具 → 调度器 → 兜底 → Job。
         // Fixed wiring order: state, handles, context, shared services, tools, dispatcher, fallback, job.
         var state = new TurnState(question, store, context, plan, goal, deadline, json, catalog);
@@ -182,17 +154,77 @@ class ShoppingPlanner {
         var fallback = new FallbackPolicy(toolContext, listing, finalize, maxTools);
         // 一轮一个 Job；返回的 Result 已带下一轮要继承的购物状态。
         // One job per turn; the result already carries the next turn's shopping state.
-        return new ShoppingTurnJob(
-                        toolContext,
-                        brain,
-                        dispatcher,
-                        fallback,
-                        stock,
-                        mode,
-                        maxSteps,
-                        inputRate,
-                        outputRate,
-                        priceVersion)
-                .run();
+        var result =
+                new ShoppingTurnJob(
+                                toolContext,
+                                brain,
+                                dispatcher,
+                                fallback,
+                                stock,
+                                mode,
+                                maxSteps,
+                                inputRate,
+                                outputRate,
+                                priceVersion)
+                        .run();
+        // 缺失属性不影响商品结论，但要在商品类结果末尾统一补说明；追问与失败话术保持原样。
+        // A missing attribute never changes the product conclusion; note it on product answers only.
+        return withMissingNote(result, question, plan);
+    }
+
+    /** 尺码推荐的缺尺码追问 / Clarification for a size recommendation without a size. */
+    private static Guide.Result askForSize(ShoppingGoal goal) {
+        return new Guide.Result(
+                goal.filter(),
+                Guide.Reply.message("clarify", "顾客需要什么尺码？可以直接告诉我包装上标的尺码。"));
+    }
+
+    /**
+     * 把目标归约失败码翻成具体追问 / Turn a goal-reduction failure code into a specific clarification.
+     *
+     * <p>不同错误码对应不同的用户修复动作，不能都问成同一句话；未知错误码才回到通用提示。
+     * Each code asks for the exact fix the customer must make; only unknown codes fall back to the
+     * generic prompt.
+     */
+    private static Guide.Result clarify(ShoppingGoal.Invalid invalid, Catalog.Filter previous) {
+        String prompt =
+                switch (String.valueOf(invalid.getMessage())) {
+                    case "MISSING_QUANTITY" -> "请提供大于零的整数包数。";
+                    case "BUDGET_SCOPE" -> "请提供非负的预算金额，精确到分。";
+                    case "EXTRA_BUDGET_WITHOUT_TOTAL" -> "要追加预算，请先告诉我原来的总预算。";
+                    default -> "请确认购买包数和预算口径。";
+                };
+        return new Guide.Result(previous, Guide.Reply.message("clarify", prompt), true);
+    }
+
+    /**
+     * 把资料缺失说明补到商品结果上 / Append the missing-data note to product results.
+     *
+     * <p>“透气”等卖点常不在已审核资料里；只在本轮确实缺少该字段且结果含商品或报价时追加，
+     * 追问、空结果与失败话术保持原样。
+     * Attributes like breathability are often absent from approved data; the note is added only
+     * when the field is genuinely absent and the answer carries products or quotes. Clarifications,
+     * empty results and failures stay untouched.
+     */
+    private static Guide.Result withMissingNote(Guide.Result result, String question, Plan plan) {
+        String field = question.contains("透气") ? "透气性" : plan.missingField();
+        if (field == null || field.isBlank()) return result;
+        var reply = result.reply();
+        if (!"products".equals(reply.type()) && !"basket_comparison".equals(reply.type()))
+            return result;
+        var annotated =
+                new Guide.Reply(
+                        reply.type(),
+                        Guide.describeMissing(reply.text(), field),
+                        reply.products(),
+                        reply.citations(),
+                        reply.quantity(),
+                        reply.totals(),
+                        reply.trace(),
+                        reply.quotes(),
+                        reply.policyText(),
+                        reply.reviewDraft());
+        return new Guide.Result(
+                result.filter(), annotated, result.preserveContext(), result.basket(), result.shopping());
     }
 }

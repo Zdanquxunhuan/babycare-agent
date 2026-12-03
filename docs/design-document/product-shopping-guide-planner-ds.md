@@ -191,7 +191,7 @@ OperationPlan { Operation operation; String evidence; ConditionDelta delta; Refe
 
 | 控制项 | 规则 |
 |---|---|
-| 步数与工具预算 | 每轮最多 4 次模型调用（含 1 次意图路由）、6 次只读工具调用，共用一个截止时间（默认 30 秒），均可配置；一次 `AgentStep` 最多并行 3 个互不依赖的只读动作，每个动作计入工具上限 |
+| 步数与工具预算 | 每轮最多 7 次模型调用（含 1 次意图路由）、6 次只读工具调用，共用一个截止时间（默认 30 秒），均可配置；一次 `AgentStep` 最多并行 3 个互不依赖的只读动作，每个动作计入工具上限 |
 | 批量原则 | `SEARCH_PRODUCTS` 一次返回候选、可售包数与同款多包报价；`QUOTE_CANDIDATES` 一次核一至两个篮子并在内部复核库存；不为“只查库存”单独占一步 |
 | 重复工具请求 | 参数相同的请求复用本轮观察并计数，不重复访问库存或活动服务 |
 | 策略调整 | 同一目标下允许换候选、换方案或调整查询顺序；改变顾客的硬条件须有新的用户授权，每次换策略必须给出新的观察依据（如“原款不足”“首篮超预算”），否则按无进展处理 |
@@ -205,7 +205,7 @@ OperationPlan { Operation operation; String evidence; ConditionDelta delta; Refe
 典型路径的预算算术：
 
 - 常见列表题：路由（1）→ `SEARCH_PRODUCTS` 含批量同款报价（2）→ `FINALIZE`（3）。1 次工具调用，留 1 次模型调用给纠错。
-- 复杂两方案：路由（1）→ `SEARCH_PRODUCTS`（2）→ `QUOTE_CANDIDATES` 双篮（3）→ `FINALIZE`（4）。余量为 0，因此错误纠错必须尽量发生在工具反馈内。预算耗尽但已取得本轮已核实的报价时，由 Java 按当前目标、权限及整篮约束复核：满足要求的可展示为购买方案，超预算的仅说明差额，明确禁止的组合不可推荐。执行器据此收束为 `FINALIZE`（执行器兜底，标 `agent_budget_exhausted`），不得丢弃已核验结果；尚无已核实结果时返回可重试提示或人工核验。双方案门店若压测显示 4 次模型调用不足，可按门店把 `max-steps` 调到 5，取值以压测为准，不静默放宽。
+- 复杂两方案：路由（1）→ `SEARCH_PRODUCTS`（2）→ `QUOTE_CANDIDATES` 双篮（3）→ `FINALIZE`（4），仍余 3 次用于纠错或补充核验。预算耗尽但已取得本轮已核实的报价时，由 Java 按当前目标、权限及整篮约束复核：满足要求的可展示为购买方案，超预算的仅说明差额，明确禁止的组合不可推荐。执行器据此收束为 `FINALIZE`（执行器兜底，标 `agent_budget_exhausted`），不得丢弃已核验结果；尚无已核实结果时返回可重试提示或人工核验。
 - `CHECK_STOCK` 只用于“明确只问库存”或 `SEARCH_PRODUCTS` 未覆盖的候选，避免与 `QUOTE_CANDIDATES` 的内部复核重复。
 
 ## 9. 结构化 Trace
@@ -286,7 +286,7 @@ token 数据当前可得但被丢弃：`GuideActionModel.next` 只取 `ChatRespo
 | 配置 | 默认 | 含义 |
 |---|---|---|
 | `babycare.planner.stores` | `STORE-01`（直营店） | 启用规划器的门店白名单；设 `off` 或移出即回切 |
-| `babycare.planner.max-steps` | 4 | 每轮模型调用上限（含意图路由） |
+| `babycare.planner.max-steps` | 7 | 每轮模型调用上限（含意图路由） |
 | `babycare.planner.max-tools` | 6 | 每轮只读工具调用上限 |
 | `babycare.planner.timeout` | 30s | 整轮共用截止时间 |
 | `babycare.planner.self-check` | false | 答复前是否做一次模型自检（计入模型预算，试点可开） |

@@ -83,7 +83,7 @@ final class CheckStockTool {
         if (state.operation != Operation.COMPARE || state.tools + actions.size() > maxTools) return false;
         var refs = new ArrayList<String>();
         for (var req : actions) {
-            var args = GuideOperationLoop.arguments(ctx.json, req);
+            var args = ToolDispatcher.arguments(ctx.json, req);
             if (!"CHECK_STOCK".equals(req.name())
                     || args == null
                     || !args.propertyNames().equals(Set.of("candidate"))) return false;

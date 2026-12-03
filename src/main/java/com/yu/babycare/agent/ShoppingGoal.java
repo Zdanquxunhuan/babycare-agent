@@ -108,7 +108,7 @@ record ShoppingGoal(
                         && plan.budget() == null
                         && !Guide.invalidAmount(extra)
                         && !Guide.invalidAmount(old.add(extra)),
-                "BUDGET_SCOPE");
+                "EXTRA_BUDGET_WITHOUT_TOTAL");
         return f.withTotalBudget(old.add(extra));
     }
 

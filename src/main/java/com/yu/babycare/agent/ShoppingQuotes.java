@@ -100,7 +100,7 @@ class ShoppingQuotes {
         // 一次性重读所有涉及 SKU 的库存与价格；上一轮报价不能当本轮报价。
         // Re-read stock and prices for every involved SKU in one pass; last turn's quote is never reused.
         var fresh = new HashMap<String, Offer>();
-        for (var row : catalog.check(store, skus, true, GuideOperationLoop.remaining(deadline)))
+        for (var row : catalog.check(store, skus, true, TurnState.remainingMillis(deadline)))
             fresh.put(row.sku(), row);
         var results = new ArrayList<Quoted>();
         for (var basket : items) results.add(price(store, goal, basket, fresh));

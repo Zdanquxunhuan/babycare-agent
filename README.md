@@ -189,11 +189,9 @@ Remove-Item target/stock-slow.flag
 .\start-demo.ps1
 ```
 
-用 `direct` 登录，在同一个新会话问「买两包纸尿裤」「要 L 码的」「第二款呢？」。模拟 POS 普通价的预期为 22 款 → 4 款 → 绒朵两包 238 元。展开核验步骤可以看到模型请求的工具、请求编号、工具观察及最终呈现方式。需要对照固定流程时，设置 `$env:BABYCARE_GUIDE_LOOP_STORES = "off"` 后重启。删除环境变量并重启可恢复默认直营店。
+用 `direct` 登录，在同一个新会话问「买两包纸尿裤」「要 L 码的」「第二款呢？」。模拟 POS 普通价的预期为 22 款 → 4 款 → 绒朵两包 238 元。展开核验步骤可以看到模型请求的工具、请求编号、工具观察及最终呈现方式。
 
-`scripts/eval-guide.py --operation-loop` 从题集读取第 1、2、8 题，在隔离门店逐轮核对有序 SKU、包数及合计，每题默认重复三次。分别设置门店变量为 `off` 和 `STORE-01` 后运行 `python scripts/eval-guide.py --operation-loop`，对照 `target/operation-loop-baseline.json` 与 `target/operation-loop-pilot.json`。请求中断单列，报告内有整段成功数、多余追问数、应直接回答轮数及已评分轮次 P95。
-
-`GuideOperationLoopTests` 通过登录后的 HTTP 入口和本地百炼协议替身验证错误选款、旧检查点和库存变化。要实测百炼收到错误观察后如何决策，设置有效的 `DASHSCOPE_API_KEY` 及 `$env:BABYCARE_LIVE_LOOP = "1"`，运行 `.\mvnw.cmd "-Dtest=LiveGuideOperationLoopTests" test`。第 19 题仅注入第二轮的第一个错误动作，后续请求交给真实模型。第 13 题从有 22 个历史 SKU 的旧检查点恢复。两题各运行三次。
+`scripts/eval-guide.py --operation-loop` 为旧操作循环保留的历史题集脚本；该循环已下线，新评测请使用下文的规划器脚本。
 
 ## 同一轮核价与查售后
 
@@ -257,13 +255,11 @@ python scripts/eval-guide.py --basket
 
 ### 独立商品导购规划器
 
-按门店启用，默认已对模拟直营店 `STORE-01` 开启。项目使用 JDK 21，直接启动即可：
+按门店启用，当前全部商品请求统一走规划器。项目使用 JDK 21，直接启动即可：
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
-
-需要回切固定流程时，启动前设置 `$env:BABYCARE_PLANNER_STORES = "off"`。
 
 在导购工作台以直营店账号 `direct` 发起对话。普通快照可问“买两包纸尿裤 → 要 L 码的 → 第二款呢”。演示缺货时，复制 `fixtures/catalog-demo.json`，只把副本中 `DEMO-008` 在 `STORE-01` 的 `available_packs` 改为 1，用 `BABYCARE_STOCK_SOURCE` 指向副本并重启。问“L 码纸尿裤两包，一共最多 220 元，最好绒朵，换牌、混牌都可以”，再说“必须留一包绒朵”，最后刷新页面问“最多再加 10 块”。只读本店模拟 POS；实际报价以当轮库存及活动为准。
 
@@ -275,7 +271,7 @@ python scripts/eval-shopping-planner.py --fixture normal --repeats 3 --output ta
 python scripts/eval-shopping-planner.py --fixture shortage --repeats 3 --output target/planner-shortage.json
 ```
 
-通过 `--cases docs/evaluations/shopping-planner-holdout.json` 切换题库。测试固定流程时，把 `BABYCARE_PLANNER_STORES` 和 `BABYCARE_GUIDE_LOOP_STORES` 都设成 `NONE` 后重启。测试旧循环时保持前者为 `NONE`，把后者设成 `STORE-01`。每组输出使用独立文件。服务端按 `messageId` 关联 `shoppingPlanner` 日志中的候选、工具参数、报价、预算与模型/执行器收尾事件。规划调用的费用可通过 `babycare.planner.input-cny-per-million`、`output-cny-per-million`（同前缀）及 `price-version` 配置，未配置价目时只记录供应商返回的 token。一级分流计入整轮调用预算，token 统计目前覆盖规划调用。
+通过 `--cases docs/evaluations/shopping-planner-holdout.json` 切换题库。每组输出使用独立文件。服务端按 `messageId` 关联 `shoppingPlanner` 日志中的候选、工具参数、报价、预算与模型/执行器收尾事件。规划调用的费用可通过 `babycare.planner.input-cny-per-million`、`output-cny-per-million`（同前缀）及 `price-version` 配置，未配置价目时只记录供应商返回的 token。一级分流计入整轮调用预算，token 统计目前覆盖规划调用。
 
 
 评测命令可加 `--trace-log <当前实例日志文件>`。脚本通过本次的消息 ID 记录模型动作、校验、用量和收束原因。对照时，每个入口分别生成普通与缺货两份结果。下例校验题号、重复次数和问题序列，并汇总整段对话通过数、额外追问、单轮 P95 以及可用的模型调用与用量数据。

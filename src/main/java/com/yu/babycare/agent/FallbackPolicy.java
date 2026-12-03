@@ -171,8 +171,7 @@ final class FallbackPolicy {
                         List.copyOf(state.visibleTrace),
                         r.quotes(),
                         r.policyText(),
-                        r.reviewDraft(),
-                        r.basketQuote());
+                        r.reviewDraft());
         var memory =
                 state.goal
                         .state()

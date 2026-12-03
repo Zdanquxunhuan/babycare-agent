@@ -7,6 +7,7 @@ import com.yu.babycare.agent.ShoppingBrain.*;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.*;
 
@@ -57,7 +58,7 @@ final class ToolDispatcher {
         var s = ctx.state;
         // 参数先做结构解析；非对象或解析失败统一按 INVALID_SCHEMA 处理。
         // Parse structurally first; non-objects and parse failures both become INVALID_SCHEMA.
-        var args = GuideOperationLoop.arguments(ctx.json, req);
+        var args = arguments(ctx.json, req);
         require(args != null && args.isObject(), "INVALID_ARGUMENTS");
         Step step;
         Action action;
@@ -221,6 +222,27 @@ final class ToolDispatcher {
      * <p>只给“怎么改”，不重复解释规则；未知错误给通用兜底。
      * It only says how to correct, not why; unknown errors get a generic instruction.
      */
+    /**
+     * 解析工具参数 JSON / Parse the tool arguments JSON.
+     *
+     * <p>只用做“形状”校验：必须是一个 JSON 对象，否则返回 {@code null}；内容合法性交给各动作分支持续判断。
+     * Only validates shape: it must be a JSON object, else {@code null}; content validity is decided
+     * by each action branch.
+     *
+     * @param json    序列化器 / serializer
+     * @param request 工具请求 / the tool request
+     * @return 参数对象或 {@code null} / the argument object or {@code null}
+     */
+    static JsonNode arguments(ObjectMapper json, ToolExecutionRequest request) {
+        try {
+            var node = json.readTree(request.arguments());
+            return node != null && node.isObject() ? node : null;
+        } catch (RuntimeException invalid) {
+            // 非 JSON 或解析失败统一当作无参数。 / Non-JSON or parse failure is treated as no arguments.
+            return null;
+        }
+    }
+
     String correction(String error) {
         return switch (error) {
             case "INVALID_EVIDENCE", "INVALID_CONSENT_EVIDENCE" ->

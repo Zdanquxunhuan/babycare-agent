@@ -10,9 +10,9 @@ import java.util.*;
  * 列表与同款核验的公共出口 / Shared exit for lists and same-SKU verification.
  *
  * <p>SEARCH_PRODUCTS、CHECK_STOCK 和兜底恢复都会走到这里：要么生成一张普通列表，要么复用
- * 旧路径的同款多包核验，保证价格口径一致。签发编号只在 {@link HandleRegistry} 里发生。
+ * 同款多包核验流程，保证价格口径一致。签发编号只在 {@link HandleRegistry} 里发生。
  * SEARCH_PRODUCTS, CHECK_STOCK and fallback recovery all land here: either build an ordinary list
- * or reuse the legacy same-SKU purchase verification so pricing matches. Handles are issued only
+ * or reuse the same-SKU purchase verification so pricing stays consistent. Handles are issued only
  * by {@link HandleRegistry}.
  */
 final class ListingService {
@@ -49,9 +49,9 @@ final class ListingService {
     /**
      * 按原品牌重新核验并登记一张列表 / Re-verify the original brand and register a list result.
      *
-     * <p>如果只换了尺码，先追问尺码；否则复用同款多包核验流程，保证与旧路径价格口径一致。
+     * <p>如果只换了尺码，先追问尺码；否则复用同款多包核验流程，保证价格口径一致。
      * If only the size is being changed, ask for it first; otherwise reuse the same-SKU purchase
-     * verification so pricing matches the legacy path.
+     * verification so pricing stays consistent.
      */
     Object originalListing() {
         var state = ctx.state;

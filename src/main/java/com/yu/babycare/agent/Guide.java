@@ -3,7 +3,6 @@ package com.yu.babycare.agent;
 import com.yu.babycare.auth.StoreSecurity;
 import com.yu.babycare.auth.StoreSecurity.Store;
 import com.yu.babycare.catalog.Catalog;
-import com.yu.babycare.catalog.StoreStockMode;
 import com.yu.babycare.catalog.Catalog.Filter;
 import com.yu.babycare.knowledge.Knowledge;
 import java.math.BigDecimal;
@@ -84,17 +83,10 @@ public class Guide {
      * @param quotes    SKU → 单包报价明细，核验后附带 / SKU → per-pack quote detail, attached after verification
      * @param policyText 命中的售后条款原文，仅售后政策回答有值 / the matched policy clause text, only for policy answers
      * @param reviewDraft 售后复核草稿，仅复核确认时非空 / the after-sales review draft, non-null only on review confirmation
-     * @param basketQuote 多款混搭的整套报价，仅混搭场景有值 / the basket quote for mixed purchases, set only in mixed scenarios
      */
     public record Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
                         Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
-                        Map<String,PurchasePlanner.Quote> quotes, String policyText, ReviewDraft reviewDraft,
-                        MixedPurchasePlanner.BasketQuote basketQuote) {
-        public Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
-                     Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
-                     Map<String,PurchasePlanner.Quote> quotes, String policyText, ReviewDraft reviewDraft) {
-            this(type,text,products,citations,quantity,totals,trace,quotes,policyText,reviewDraft,null);
-        }
+                        Map<String,PurchasePlanner.Quote> quotes, String policyText, ReviewDraft reviewDraft) {
         public Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
                      Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
                      Map<String,PurchasePlanner.Quote> quotes, String policyText) {
@@ -103,7 +95,7 @@ public class Guide {
         public Reply(String type, String text, List<Catalog.Offer> products, List<Knowledge.Evidence> citations,
                      Integer quantity, Map<String,BigDecimal> totals, List<String> trace,
                      Map<String,PurchasePlanner.Quote> quotes) {
-            this(type,text,products,citations,quantity,totals,trace,quotes,null,null);
+            this(type,text,products,citations,quantity,totals,trace,quotes,null);
         }
         public Reply withPolicy(Optional<Knowledge.Evidence> evidence) {
             return new Reply(type,text,products,evidence.stream().toList(),quantity,totals,trace,quotes,
@@ -143,15 +135,10 @@ public class Guide {
     private final Knowledge knowledge;
     /** 意图解析与证据选择，是流程中唯一的不确定性来源 / intent parsing and evidence selection, the only nondeterministic dependency. */
     private final LanguageModel model;
-    /** 已知购买包数时执行价格/库存核验循环 / runs the price/stock verification loop when a pack count is known. */
-    private final PurchasePlanner purchases;
-    /** 各门店库存采集的运行状态（如运维暂停）/ per-store stock-collection state (e.g. paused by ops). */
-    private final StoreStockMode stockMode;
-    /** 受控的商品操作循环（模型逐轮发起工具调用）/ the controlled product operation loop (model issues one tool call per round). */
-    private final GuideOperationLoop loop;
-    /** 多款混搭与预算续办规划器 / planner for mixed multi-SKU purchases and budget carry-over. */
-    private final MixedPurchasePlanner baskets;
+    /** 商品规划器门面：门店准入、预算装配与一轮工具循环 / planner facade: eligibility, wiring and the tool loop. */
     private final ShoppingPlanner shopping;
+    /** 售后复核定位 / after-sales review item locator. */
+    private final ReviewLocator reviews;
 
     /**
      * 构造器注入依赖 / Constructor injection of collaborators.
@@ -159,17 +146,16 @@ public class Guide {
      * @param catalog   商品目录 / the product catalog
      * @param knowledge 审核资料索引 / the approved-source index
      * @param model     语言模型 / the language model
-     * @param purchases 购买规划器 / the purchase planner
+     * @param shopping  商品规划器门面 / planner facade
+     * @param reviews   售后复核定位器 / review locator
      */
-    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model, PurchasePlanner purchases, StoreStockMode stockMode, GuideOperationLoop loop, MixedPurchasePlanner baskets, ShoppingPlanner shopping) {
+    public Guide(Catalog catalog, Knowledge knowledge, LanguageModel model,
+                 ShoppingPlanner shopping, ReviewLocator reviews) {
         this.catalog = catalog;
         this.knowledge = knowledge;
         this.model = model;
-        this.purchases = purchases;
-        this.stockMode = stockMode;
-        this.loop = loop;
-        this.baskets = baskets;
         this.shopping = shopping;
+        this.reviews = reviews;
     }
 
     /**
@@ -183,7 +169,7 @@ public class Guide {
      *   <li>安全意图、门店越权、知识问答三类分支 / safety, cross-store and knowledge branches</li>
      *   <li>槽位校验（包数、金额）后合并出新的 {@link Filter} / validate slots, then merge a new filter</li>
      *   <li>品牌与预算语义的追问 / clarify questions for brands and budget semantics</li>
-     *   <li>门店启用规划器且意图匹配时，交给 {@link ShoppingPlanner} 的工具循环 / hand to {@link ShoppingPlanner} when the store is enabled and the intent matches</li>
+     *   <li>商品意图一律交给 {@link ShoppingPlanner} 的工具循环 / product intents always go to {@link ShoppingPlanner}</li>
  *   <li>已知包数走购买规划，否则做普通目录检索 / purchase planning when quantity is known, catalog lookup otherwise</li>
      * </ol>
      *
@@ -204,11 +190,11 @@ public class Guide {
         if (StoreSecurity.mentionsOtherStore(store, question)) return denied(previous);
         // 从目录词表里找出问题提到的品牌，稍后用于“要查还是排除”的消歧。 / Collect brand names from the catalog vocabulary; used later to disambiguate include vs exclude.
         var mentioned = catalog.mentionedBrands(store,question);
-        // 规划器启用时用它的 30 秒预算；否则用旧操作循环的预算。一级分流也计入同一条 deadline。
-        // Use the planner's 30s budget when enabled; otherwise the legacy loop's. Routing counts against the same deadline.
-        long deadline = shopping.enabled(store) ? shopping.deadline() : loop.deadline(store);
+        // 一级分流与后续工具循环共享同一条 30 秒 deadline，后段不能各自续期。
+        // Routing and the later tool loop share one 30s deadline; no later stage may extend it.
+        long deadline = shopping.deadline();
         var plan = deadline == Long.MAX_VALUE ? model.interpret(question, store.id(), context, mentioned)
-            : model.interpret(question, store.id(), context, mentioned, GuideOperationLoop.remaining(deadline));
+            : model.interpret(question, store.id(), context, mentioned, TurnState.remainingMillis(deadline));
         // 模型只解析意图与槽位；空意图说明输出不可用，交给前端提示重试。/ The model only extracts intent and slots; a null intent is unusable output, so fail fast.
         if (plan.intent() == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "模型输出无效");
         if (plan.intent() == LanguageModel.Intent.RISK) return risk(previous);
@@ -223,18 +209,16 @@ public class Guide {
             return new Result(previous,hit.map(e -> new Reply("knowledge",e.excerpt(),List.of(),List.of(e)))
                 .orElseGet(() -> Reply.message("no_evidence","现有审核资料不足以回答这个问题。")),false,context.basket(),context.shopping());
         }
-        // 从规划器切回旧路径时，上一轮的硬授权（最低保留/拒绝换牌）不能静默丢失；宁可要求新开对话。
-        // When switching from the planner back to the legacy path, previous hard consents must not silently disappear; ask for a new conversation.
-        if (!shopping.enabled(store) && context.shopping()!=null &&
-            (context.shopping().minimumPacks()>0 || context.shopping().mix()==ShoppingState.Consent.NO ||
-             context.shopping().substitute()==ShoppingState.Consent.NO)) {
-            return new Result(previous, Reply.message("clarify","本轮已切回同款查询。请新开对话确认品牌和购买数量。"),true);
-        }
-        // 只有门店启用、槽位完整且意图匹配时才交给规划器；其余继续走旧商品路径。
-        // Hand to the planner only when the store is enabled, slots are complete and the intent matches; otherwise keep the legacy path.
-        var product = shopping.supports(store, plan)
-            ? shopping.answer(question, store, context, plan, deadline)
-            : answerProduct(question,store,context,mentioned,plan,deadline);
+        // 售后复核与无法归类的请求不进入商品工具循环：前者只按已展示列表定位一款，后者只追问目标。
+        // After-sales review and unclassifiable requests stay out of the product tool loop: the former
+        // only locates a shown item, the latter only asks for the target.
+        if (plan.intent() == LanguageModel.Intent.OTHER)
+            return new Result(previous,Reply.message("clarify","你想了解哪款商品，或查询哪方面的护理资料？"));
+        if (plan.intent() == LanguageModel.Intent.REVIEW)
+            return reviews.answer(question,store,context,mentioned,plan);
+        // 商品类意图统一交给规划器；知识、风险与售后复核已在上面分流。
+        // Product intents always go to the planner; knowledge, risk and review were routed above.
+        var product = shopping.answer(question, store, context, plan, deadline);
         if (plan.intent() != LanguageModel.Intent.PRODUCT_POLICY) return product;
 
         String clause = plan.policyQuestion();
@@ -266,208 +250,6 @@ public class Guide {
         if (hits.isEmpty()) return Optional.empty();
         String id = model.selectEvidence(question,hits);
         return hits.stream().filter(hit -> hit.id().equals(id) && knowledge.visible(store.id(),hit)).findFirst();
-    }
-
-    /**
-     * 商品意图的主处理流程 / Main handler for product intents.
-     *
-     * <p>先做意图与槽位兜底（澄清、校验），再决定走“混搭规划”“操作循环”还是“普通目录查询”，
-     * 并处理指代（第几款/当前款/换一批）与售后复核的定位。
-     * Runs intent/slot guards first (clarify, validate), then routes to mixed-basket planning, the
-     * operation loop, or plain catalog lookup, while resolving references (Nth/current/new-list) and
-     * after-sales review targeting.
-     *
-     * @param question  原话 / the question
-     * @param store     当前门店 / the current store
-     * @param context   上一轮上下文 / previous context
-     * @param mentioned 原话提到的品牌 / brands mentioned
-     * @param plan      本轮解析建议 / this turn's plan
-     * @param deadline  本轮截止时刻 / this turn's deadline
-     * @return 本轮结果 / this turn's result
-     */
-    private Result answerProduct(String question,Store store,LanguageModel.Context context,
-                                 Set<String> mentioned,LanguageModel.Plan plan,long deadline) {
-        Filter previous = context.conditions();
-        // OTHER = 模型无法归入任何明确意图（既不像商品、也没在查资料/售后）→ 只追问目标，不做任何检索。 / OTHER = the model could not classify the question into any explicit intent, so just ask for the target without any lookup.
-        if (plan.intent() == LanguageModel.Intent.OTHER)
-            return new Result(previous,Reply.message("clarify","你想了解哪款商品，或查询哪方面的护理资料？"));
-        // basketIntent：本轮是否属于“购物篮 / 混搭 / 续办”类需求，来自三种来源：
-        //   1) MIXED_BASKET    —— 顾客想一次买多款不同的 SKU（混搭）；
-        //   2) CONTINUE_BASKET —— 接着上一轮的篮子或预算继续加购（续办）；
-        //   3) PRODUCT + PREFER_ORIGINAL + 正好 2 包 —— 普通商品意图，但“优先原品牌、允许同尺码换款”且只要 2 包，
-        //      原款缺货时就会演变成“两款各买若干包”的混搭入口，所以也按篮子对待。
-        //   包数取值“本轮优先、否则沿用上一轮”，这样顾客只说“就要那个”时也能用历史包数判断。
-        // basketIntent marks basket / mixed / carry-over turns from three sources: (1) MIXED_BASKET = buy several
-        // different SKUs at once; (2) CONTINUE_BASKET = add to the previous basket/budget; (3) PRODUCT with
-        // PREFER_ORIGINAL and exactly 2 packs = an ordinary turn that becomes a two-SKU mix when the original is
-        // out of stock, so it counts as a basket. The pack count prefers this turn's value and falls back to the
-        // previous turn's, so a bare "that one" still scores with history.
-        boolean basketIntent = switch (plan.intent()) {
-            case MIXED_BASKET, CONTINUE_BASKET -> true; // 混搭 / 续办 直接算篮子 / mixed / carry-over count as baskets
-            case PRODUCT -> plan.brandChoice()==Catalog.BrandChoice.PREFER_ORIGINAL && Objects.equals(plan.quantity()!=null ? plan.quantity() : previous.quantity(),2); // 优先原品牌 + 2 包 → 潜在混搭 / prefer-original + 2 packs → potential mix
-            default -> false; // 其余意图都不是篮子 / every other intent is not a basket
-        };
-        // 篮子需求 + 门店未启用操作循环（deadline==Long.MAX_VALUE 表示不在白名单、走确定性路径）+ 又不是普通 PRODUCT：
-        // 这类门店只能“同款多包核算”，不支持多款混搭，因此追问先查哪一款、几包。
-        // Basket need on a store WITHOUT the operation loop (deadline==Long.MAX_VALUE means not whitelisted, deterministic
-        // path) and not a plain PRODUCT turn: such stores can only price same-SKU multi-packs, not multi-SKU mixes, so ask.
-        if (basketIntent && deadline == Long.MAX_VALUE && plan.intent()!=LanguageModel.Intent.PRODUCT)
-            return new Result(previous,Reply.message("clarify","当前支持同一款商品多包核算。先查哪一款、几包？"));
-        // 包数必须是正整数。/ Pack count must be a positive integer.
-        if (plan.quantity()!=null && plan.quantity()<1)
-            return new Result(previous,Reply.message("clarify","请提供大于零的整数包数。"));
-        if (invalidAmount(plan.budget()) || invalidAmount(plan.totalBudget()))
-            return new Result(previous,Reply.message("clarify","请提供非负的预算金额，精确到分。"));
-        // 合并历史条件与本轮槽位；即使后面追问，也要把部分条件带下去。/ Merge history with this turn's slots and carry partial conditions into clarifications.
-        boolean review = plan.intent() == LanguageModel.Intent.REVIEW;
-        var conditions = review ? previous : merge(previous,plan,question);
-        // 门店启用操作循环（deadline 有效）且是篮子意图 → 交给混搭/续办规划器 baskets，处理多款组合与预算续办。 / Loop enabled and a basket intent → hand to the mixed planner for multi-SKU combinations and budget carry-over.
-        if (basketIntent && deadline != Long.MAX_VALUE)
-            return baskets.answer(question, store, context, plan, conditions, mentioned, deadline);
-        // 门店启用循环 + 普通商品意图 + 完全没有“整单替代/品牌偏好”（brandChoice 两轮都为空）→ 走受控操作循环，
-        // 让模型逐轮核验单款；一旦有 brandChoice（如 PREFER_ORIGINAL），则留给后面的“整单替代”分支处理。
-        // Loop enabled + plain product intent + no brand-choice/size-substitution in either turn → run the operation
-        // loop so the model verifies one item per round; when a brandChoice exists, leave it to the substitution branch below.
-        if (deadline != Long.MAX_VALUE && plan.intent() == LanguageModel.Intent.PRODUCT
-                && conditions.brandChoice() == null && previous.brandChoice() == null) {
-            return loop.run(question, store, context, plan, conditions, deadline,
-                filter -> queryProducts(question, store, mentioned, plan, filter, deadline));
-        }
-        // 第 4 个参数 namedStockoutRequest：仅当“上一轮没有展示列表 + 本轮给了品牌/品类/尺码”时视为首轮直接点名购买，
-        // 此时用户给的包数不代表列表位置（见 reference 的说明）。
-        // 4th arg namedStockoutRequest: true only when there was no shown list yet and this turn supplies brand/category/size,
-        // i.e. a first-turn named purchase where the pack count is NOT a list position (see reference()).
-        var reference = reference(question,plan.reference(),mentioned,
-            context.displayedSkus().isEmpty() && plan.brandChoice()!=null && plan.category()!=null && plan.size()!=null);
-        String selected = previous.selectedSku();
-        if (reference != null) {
-            // 按指代类型决定 selected（要核验/查询的那一款的 SKU）。 / Decide `selected` (the SKU to verify/query) by reference kind.
-            switch (reference.kind()) {
-                case POSITION -> {
-                    // “第 N 款”：必须落在已展示列表范围内，否则无法定位 → 澄清。 / "The Nth": must be within the shown list, else clarify.
-                    Integer position = reference.position();
-                    if (position == null || position < 1 || position > context.displayedSkus().size())
-                        return clarifySelection(conditions,context.displayedSkus().size(),review);
-                    selected = context.displayedSkus().get(position-1); // 列表从 1 开始编号 / the list is 1-based
-                }
-                case CURRENT -> {
-                    // “这款/它”：沿用已选中款；没有选中但列表仅一款时可默认它；否则无法唯一定位 → 澄清。 / "This/it": reuse the selected SKU; default only if a single item exists; else clarify.
-                    if (selected == null && context.displayedSkus().size()==1) selected = context.displayedSkus().getFirst();
-                    if (selected == null || !context.displayedSkus().contains(selected))
-                        return clarifySelection(conditions,context.displayedSkus().size(),review);
-                }
-                case NEW_LIST -> selected = null; // “换一批”：清空选中，重新出列表 / "Next batch": clear the selection and re-list.
-            }
-        } else if (!conditions.sameProducts(previous)) {
-            // 没有显式指代，但条件变了（品类/尺码/品牌与上轮不同）→ 原选中款已不属于新结果集，清空。 / No explicit reference but conditions changed vs last turn → the old selection no longer applies; clear it.
-            selected = null;
-        }
-        if (review) {
-            // 售后复核：必须能唯一定位到一款“已展示”商品，否则无法建复核草稿。 / After-sales review: must uniquely locate one shown item, else no draft can be built.
-            var displayed = context.displayedSkus();
-            if (selected == null && displayed.size()==1) selected = displayed.getFirst(); // 仅一款时可直接定位 / a single shown item can be auto-located
-            if (selected == null || !displayed.contains(selected))
-                return clarifySelection(previous,displayed.size(),true);
-            if (!mentioned.isEmpty()) {
-                // 原话里带品牌时，品牌还必须能唯一匹配本店一款，否则视为定位不清。 / When a brand is mentioned, it must uniquely match one store item, else the target is unclear.
-                var brands = new Filter(null,null,null,false,mentioned,Set.of(),null,null,null,null,selected);
-                if (mentioned.size()!=1 || catalog.search(store,brands).isEmpty())
-                    return clarifySelection(previous,displayed.size(),true);
-            }
-            return new Result(previous.select(selected),Reply.message("review_draft","请核对复核草稿，确认后提交给本店售后。"));
-        }
-        var filter = selected == null ? conditions : conditions.select(selected);
-        if (selected!=null && (plan.brandChoice()!=null || previous.brandChoice()!=null) && !review) {
-            // 整单替代（有 brandChoice）前，必须用本店目录核对选中款确实存在、且品牌与顾客提及的一致，否则澄清。 / Before a size-substitution order, confirm the selected SKU exists in this store and matches the mentioned brand, else clarify.
-            // Resolve a displayed replacement through this store's catalog before narrowing a follow-up.
-            var row = catalog.listedProduct(store,selected);
-            if (row.isEmpty() || (!mentioned.isEmpty() && !mentioned.contains(row.get().brand())))
-                return clarifySelection(previous,context.displayedSkus().size(),false);
-            var item = row.get();
-            // 用“选中款的真实品类/尺码/品牌”重建条件，把替代范围收窄到与原款同规格。 / Rebuild the filter from the selected item's real category/size/brand to narrow substitution to the same spec.
-            filter = new Filter(item.category(),item.size(),filter.budget(),true,Set.of(item.brand()),filter.excluded(),
-                filter.quantity(),filter.totalBudget(),filter.pendingBudget(),filter.promotions(),selected,plan.brandChoice());
-        }
-        // 走到这里：门店没启用循环，或存在品牌偏好等特殊分支 → 用确定性路径收尾（deadline 传 MAX 表示不再受循环超时约束）。 / Reached here for stores without the loop or special branches like brand preference → finish on the deterministic path (MAX deadline = no loop timeout).
-        return queryProducts(question, store, mentioned, plan, filter, Long.MAX_VALUE);
-    }
-
-    /**
-     * 执行商品检索或核验，返回最终回复 / Run product lookup or verification and return the final reply.
-     *
-     * <p>先做轻量的语义兜底（品牌确认、金额语义、包数、尺码等），再按是否已知包数分流：
-     * 已知包数 → 价格/库存核验；未知包数 → 目录过滤列表。库存采集暂停或数据源故障时降级为可重试话术。
-     * Light semantic guards first (brand confirmation, amount semantics, pack count, size), then branch
-     * by whether the pack count is known: known → price/stock verification; unknown → catalog filter.
-     * When stock collection is paused or the source fails, degrade to retryable wording.
-     *
-     * @param question  原话 / the question
-     * @param store     当前门店 / the current store
-     * @param mentioned 原话提到的品牌 / mentioned brands
-     * @param plan      本轮解析建议 / this turn's plan
-     * @param filter    合并后的条件 / the merged filter
-     * @param deadline  本轮截止时刻 / this turn's deadline
-     * @return 本轮结果 / this turn's result
-     */
-    private Result queryProducts(String question, Store store, Set<String> mentioned, LanguageModel.Plan plan,
-                                 Filter filter, long deadline) {
-        // 库存采集被运维暂停时，不能给可购买结论，统一转人工核实。 / When stock collection is paused, never claim availability; route to manual verification.
-        if (stockMode.isPaused(store.id())) return manualStock(filter);
-        var unresolved = new LinkedHashSet<>(mentioned);
-        unresolved.removeAll(filter.brands());
-        unresolved.removeAll(filter.excluded());
-        if (plan.allow()!=null) unresolved.removeAll(plan.allow());
-        if (deadline != Long.MAX_VALUE && filter.selectedSku()!=null && !unresolved.isEmpty()) {
-            // A brand can identify a displayed row without creating a persistent brand preference.
-            catalog.listedProduct(store, filter.selectedSku()).ifPresent(row -> unresolved.remove(row.brand()));
-        }
-        // 问题里提到、但既没被确认查询也没被确认排除的品牌 → 必须追问。/ Brands mentioned but neither included nor excluded require an explicit answer.
-        if (!unresolved.isEmpty())
-            return new Result(filter,Reply.message("clarify","请确认要查询还是排除品牌“" + String.join("、",unresolved) + "”？"));
-        // 金额语义不明（每包上限还是总预算）时先问清，绝不猜测。/ Ambiguous cap (per-pack limit vs total budget) is asked, never guessed.
-        if (filter.brandChoice()==Catalog.BrandChoice.SIZE_ONLY)
-            return new Result(filter,Reply.message("clarify","当前整单替代支持同尺码换款。若要查询其他尺码，请指定尺码和原品牌。"));
-        if (filter.pendingBudget()!=null)
-            return new Result(filter,Reply.message("clarify",filter.pendingBudget()+" 元是每包上限，还是购买这些商品的总预算？"));
-        // 有总预算却不知道买几包，无法核算。/ A total budget without a pack count cannot be verified.
-        if (Boolean.TRUE.equals(filter.promotions()) && filter.quantity()==null)
-            return new Result(filter,Reply.message("clarify","要核实本店活动，顾客想买同款几包？"));
-        if (filter.totalBudget()!=null && filter.quantity()==null)
-            return new Result(filter,Reply.message("clarify","按这个总预算，顾客想买同款几包？"));
-        // 要推荐尺码但还没拿到尺码。/ Size recommendation requested without a size.
-        if (plan.intent() == LanguageModel.Intent.RECOMMEND_SIZE && filter.size() == null)
-            return new Result(filter,Reply.message("clarify","顾客需要什么尺码？可以直接告诉我包装上标的尺码。"));
-        // 透气性等卖点常不在已审核资料里，回答时统一附上缺失说明。/ Attributes like breathability are often absent from approved data, so answers note the gap.
-        String missing = question.contains("透气") ? "透气性" : plan.missingField();
-        try {
-            if (filter.brandChoice()!=null) {
-                if (filter.category()==null || filter.size()==null || filter.brands().isEmpty() || filter.quantity()==null)
-                    return new Result(filter,Reply.message("clarify","请补充原商品的品类、尺码、品牌和所需包数，以便核验整单库存。"));
-                return purchases.checkOriginal(store,filter);
-            }
-            if (filter.quantity()!=null) {
-                // 已知包数：先做价格/库存核验，再给出可购买结论。/ With a known pack count, verify price and stock before claiming availability.
-                var reply = deadline == Long.MAX_VALUE ? purchases.run(store, filter)
-                    : purchases.verify(store, filter, deadline);
-                if (!reply.products().isEmpty())
-                    reply = new Reply(reply.type(),describeMissing(reply.text(),missing),reply.products(),
-                        reply.citations(),reply.quantity(),reply.totals(),reply.trace(),reply.quotes());
-                return new Result(filter,reply);
-            }
-            // 未指定包数：只做轻量筛选（品类/尺码/品牌/预算/在库）。/ No pack count: lightweight filtering only (category/size/brand/budget/stock).
-            var rows = catalog.query(store, store.id(), filter, GuideOperationLoop.remaining(deadline));
-            if (rows.isEmpty()) return new Result(filter,Reply.message("empty","本店没有符合当前条件的商品。要调整预算或品牌吗？"));
-            String message = "本店有 " + rows.size() + " 款商品符合当前筛选条件。";
-            return new Result(filter,new Reply("products",describeMissing(message,missing),rows,List.of()));
-        } catch (StoreStockMode.Paused paused) {
-            return manualStock(filter);
-        } catch (ResponseStatusException ex) {
-            // 库存数据源故障降级为可重试提示；其它异常继续上抛，避免掩盖真实问题。/ A stock-source fault degrades to a retryable reply; other errors propagate.
-            if (ex.getStatusCode()==HttpStatus.GATEWAY_TIMEOUT)
-                return new Result(filter,Reply.message("stock_unavailable","库存暂无法确认，请稍后再查或请店员核实。"));
-            if (ex.getStatusCode()!=HttpStatus.SERVICE_UNAVAILABLE) throw ex;
-            return new Result(filter,Reply.message("stock_unavailable","库存暂无法确认，请稍后重新查询。"));
-        }
     }
 
     /**
@@ -549,8 +331,20 @@ public class Guide {
         return new Result(previous,Reply.message("clarify",review ? "售后复核需要定位商品。"+prompt : prompt));
     }
 
-    private static Result manualStock(Filter filter) {
-        return new Result(filter, Reply.message("stock_manual", StoreStockMode.MANUAL_MESSAGE));
+    /**
+     * 在回复末尾补充“资料缺失”提示 / Append a "data missing" note to a reply.
+     *
+     * <p>只在确实缺少该字段时追加，不改变原有结论；字段为空则原样返回。
+     * The note is appended only when the field is genuinely absent, never changing the
+     * conclusion; a blank field returns the message unchanged.
+     *
+     * @param message 原始话术 / the original message
+     * @param field   缺失的字段名，可能为 null / the missing field name, possibly null
+     * @return 补充后的话术 / the annotated message
+     */
+    static String describeMissing(String message, String field) {
+        if (field==null || field.isBlank()) return message;
+        return message + " 现有资料缺少可核实的“" + field + "”信息。";
     }
 
     private static Result denied(Filter previous) {
@@ -568,22 +362,6 @@ public class Guide {
      */
     private static Result risk(Filter filter) {
         return new Result(filter,Reply.message("safety","请及时联系当地急救或前往医院就医。"));
-    }
-
-    /**
-     * 在回复末尾补充“资料缺失”提示 / Append a "data missing" note to a reply.
-     *
-     * <p>只在确实缺少该字段时追加，不改变原有结论；字段为空则原样返回。
-     * The note is appended only when the field is genuinely absent, never changing the
-     * conclusion; a blank field returns the message unchanged.
-     *
-     * @param message 原始话术 / the original message
-     * @param field   缺失的字段名，可能为 null / the missing field name, possibly null
-     * @return 补充后的话术 / the annotated message
-     */
-    private static String describeMissing(String message, String field) {
-        if (field==null || field.isBlank()) return message;
-        return message + " 现有资料缺少可核实的“" + field + "”信息。";
     }
 
     /**

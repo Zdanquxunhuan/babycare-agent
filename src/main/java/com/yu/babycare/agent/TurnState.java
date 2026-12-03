@@ -36,7 +36,7 @@ final class TurnState {
     final Set<String> unresolved;
     final boolean basketRequest;
     final boolean basicProduct;
-    final GuideOperationLoop.DisplayReference reference;
+    final DisplayReference reference;
     final List<ChatMessage> history = new ArrayList<>();
     final List<String> visibleTrace = new ArrayList<>();
     final long deadline;
@@ -76,7 +76,9 @@ final class TurnState {
                                         || question.contains("买法")
                                         || plan.basket() != null));
         basicProduct =
-                (plan.intent() == Intent.PRODUCT || plan.intent() == Intent.PRODUCT_POLICY)
+                (plan.intent() == Intent.PRODUCT
+                                || plan.intent() == Intent.PRODUCT_POLICY
+                                || plan.intent() == Intent.RECOMMEND_SIZE)
                         && plan.basket() == null
                         && !basketRequest;
         unresolved = new LinkedHashSet<>(goal.namedBrands());
@@ -85,7 +87,7 @@ final class TurnState {
         if (plan.allow() != null) unresolved.removeAll(plan.allow());
         if (plan.basket() != null) unresolved.remove(plan.basket().otherBrand());
         var displayed = catalog.displayedProducts(store, context.displayedSkus());
-        reference = new GuideOperationLoop.DisplayReference(question, displayed, context, plan);
+        reference = new DisplayReference(question, displayed, context, plan);
         history.add(SystemMessage.from(ShoppingBrain.INSTRUCTIONS));
         history.add(
                 UserMessage.from(
@@ -109,7 +111,21 @@ final class TurnState {
 
     /** 距本轮截止还剩多少毫秒 / Milliseconds left before the turn deadline. */
     long remaining() {
-        return GuideOperationLoop.remaining(deadline);
+        return remainingMillis(deadline);
+    }
+
+    /**
+     * 计算距截止时间还剩多少毫秒 / Milliseconds left before the deadline.
+     *
+     * <p>无期限时原样返回哨兵值；已过期则钳制到 0，避免出现负数。
+     * Returns the sentinel when unbounded; clamps to 0 once expired to avoid negatives.
+     *
+     * @param deadline 截止时刻 / the deadline
+     * @return 剩余毫秒或哨兵值 / remaining milliseconds or the sentinel
+     */
+    static long remainingMillis(long deadline) {
+        return deadline == Long.MAX_VALUE ? Long.MAX_VALUE
+            : Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
     }
 
     /** 从某个起点到现在的毫秒数 / Milliseconds elapsed since a start timestamp. */

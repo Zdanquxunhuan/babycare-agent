@@ -19,11 +19,11 @@ import org.springframework.web.server.ResponseStatusException;
  * 语言模型的一次“决策调用”封装 / Wrapper around a single "decision call" to the language model.
  *
  * <p>本类把通义千问（DashScope）包装成一个受控的工具调用器：给定一段对话历史和一组工具，
- * 让模型返回“下一步要做哪一个工具调用”（而不是自由文本）。它是 {@link GuideOperationLoop}
- * 的操作大脑，导购循环每一轮都通过 {@link #next} 向模型要“下一个动作”。
+ * 让模型返回“下一步要做哪一个工具调用”（而不是自由文本）。它是 {@link ShoppingBrain}
+ * 的操作大脑，商品循环每一轮都通过 {@link #next} 向模型要“下一个动作”。
  * This class wraps Qwen (DashScope) as a controlled tool caller: given a conversation history and a
  * set of tools, it asks the model to answer "which tool to call next" instead of free text. It is
- * the decision brain of {@link GuideOperationLoop}; every loop round calls {@link #next} to obtain
+ * the decision brain of {@link ShoppingBrain}; every loop round calls {@link #next} to obtain
  * the model's next action.
  *
  * <p>关键设计 / Key decisions:

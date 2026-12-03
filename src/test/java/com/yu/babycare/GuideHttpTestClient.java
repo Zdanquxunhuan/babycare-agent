@@ -18,18 +18,18 @@ public abstract class GuideHttpTestClient {
     @BeforeEach void init() {
         browser = HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
     }
-    HttpResponse<String> request(String method,String path,String type,String body) throws Exception {
+    protected HttpResponse<String> request(String method,String path,String type,String body) throws Exception {
         var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));
         if(token!=null) b.header("X-CSRF-TOKEN",token);
         if(type!=null) b.header("Content-Type",type);
         b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
         return browser.send(b.build(),HttpResponse.BodyHandlers.ofString());
     }
-    JsonNode ok(HttpResponse<String> res) {
+    protected JsonNode ok(HttpResponse<String> res) {
         assertEquals(200,res.statusCode(),res.body());
         return json.readTree(res.body());
     }
-    void authenticate(String user,String password) throws Exception {
+    protected void authenticate(String user,String password) throws Exception {
         token = ok(request("GET","/api/session",null,null)).path("csrf").asString();
         assertEquals(204,request("POST","/api/session/login","application/x-www-form-urlencoded",
                 "username="+user+"&password="+password).statusCode());

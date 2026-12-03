@@ -7,6 +7,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 
 import org.springframework.stereotype.Component;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
 
@@ -42,6 +43,40 @@ class ShoppingBrain {
 
     /** 模型的短期计划：目标、子目标与它依据的观察编号 / The model's short plan: goal, subgoals and the observation it relies on. */
     record WorkingPlan(String goal, List<String> subgoals, String observation) {}
+
+    /**
+     * 向模型提问的形态：首步还是后续、首步是否附带品牌授权修改。
+     * Shape of the question sent to the model: first step or follow-up, and whether the first
+     * step may carry a brand-consent edit.
+     *
+     * <p>它同时决定参数 schema：首步必填 evidence，只有带授权修改时才开放 change。
+     * It also selects the argument schema: first steps require evidence, and only brand edits
+     * open the change slot.
+     */
+    enum AskMode {
+        /** 首步且可能修改品牌授权：必填 evidence，开放 change。 / First step with a possible brand edit: evidence required, change open. */
+        FIRST_WITH_BRAND_EDIT(specs(true, true)),
+        /** 首步但无品牌授权修改：必填 evidence，不含 change。 / First step without a brand edit: evidence required, no change. */
+        FIRST(specs(true, false)),
+        /** 后续步骤：只关心 operation，不再重复 evidence 与 change。 / Follow-up steps: operation only; evidence and change are not repeated. */
+        FOLLOW_UP(specs(false, false));
+
+        private final List<ToolSpecification> specs;
+
+        AskMode(List<ToolSpecification> specs) {
+            this.specs = specs;
+        }
+
+        /**
+         * 由“是否首步”和“是否有品牌授权修改”选出提问形态；非首步忽略品牌授权。
+         * Picks the ask shape from the first-step and brand-edit flags; brand edits are ignored
+         * after the first step.
+         */
+        static AskMode of(boolean first, boolean brandEdit) {
+            if (!first) return FOLLOW_UP;
+            return brandEdit ? FIRST_WITH_BRAND_EDIT : FIRST;
+        }
+    }
 
     /** 本轮对顾客品牌授权的增量修改；所有字段都要有原话证据 / A brand-consent delta for this turn; every field needs literal evidence. */
     record BrandEdit(
@@ -176,9 +211,6 @@ class ShoppingBrain {
                                 .required("results")));
     }
 
-    private static final List<ToolSpecification> FIRST = specs(true, true);
-    private static final List<ToolSpecification> FIRST_WITHOUT_EDIT = specs(true, false);
-    private static final List<ToolSpecification> NEXT = specs(false, false);
     private final GuideActionModel client;
 
     ShoppingBrain(GuideActionModel client) {
@@ -186,35 +218,43 @@ class ShoppingBrain {
     }
 
     /**
+     * 根据本轮已有数据计算模型可见的动作 / Compute the actions visible this turn from available data.
+     *
+     * <p>SEARCH_PRODUCTS 与 ASK_CLARIFICATION 始终开放；其余动作只在前提满足时加入，把
+     * “无候选不报价、无结果不终态”变成模型看不到的硬约束。
+     * SEARCH_PRODUCTS and ASK_CLARIFICATION are always open; the rest join only when their
+     * precondition holds, turning "no quoting without candidates" and "no finalizing without
+     * results" into hard constraints the model cannot see.
+     */
+    static EnumSet<Action> capabilities(
+            boolean hasCandidates, boolean canSelect, boolean hasResult) {
+        var allowed = EnumSet.of(Action.SEARCH_PRODUCTS, Action.ASK_CLARIFICATION);
+        if (canSelect || hasCandidates) allowed.add(Action.CHECK_STOCK);
+        if (hasCandidates) allowed.add(Action.QUOTE_CANDIDATES);
+        if (hasResult) allowed.add(Action.FINALIZE);
+        return allowed;
+    }
+
+    /**
      * 向模型要下一个动作 / Ask the model for the next action.
      *
-     * <p>根据当前阶段动态裁剪工具：没有候选就不给 QUOTE_CANDIDATES，没有结果就不给 FINALIZE。
-     * 这比在提示词里“请求模型不要选”更硬，模型根本看不到不该用的工具。
-     * Tools are pruned by phase: no candidates means no QUOTE_CANDIDATES; no results means no
-     * FINALIZE. This is harder than asking the prompt not to choose them.
+     * <p>先用 {@link AskMode} 选定参数模板，再只保留 {@code allowed} 中的工具。模型看不到
+     * 当前阶段不该用的动作，这比在提示词里“请求模型不要选”更硬。
+     * Picks the argument template from {@link AskMode}, then keeps only tools in {@code allowed}.
+     * The model cannot even see actions it must not use now, which is harder than a prompt
+     * instruction.
      */
     ChatResponse next(
             List<ChatMessage> history,
             long remainingMs,
-            boolean first,
-            boolean brandEdit,
-            boolean hasCandidates,
-            boolean canSelect,
-            boolean hasResult)
+            AskMode mode,
+            EnumSet<Action> allowed)
             throws TimeoutException {
-        var specs = first ? (brandEdit ? FIRST : FIRST_WITHOUT_EDIT) : NEXT;
-        // 按阶段裁剪工具集：模型看不到当前阶段不该用的动作，比提示词约束更硬。
-        // Prune tools by phase: the model cannot even see actions it must not use now, which is harder than a prompt instruction.
+        // 提问形态只决定参数形状，能力集决定模型本轮能看见哪些动作。
+        // The ask mode only shapes arguments; the capability set decides which actions the model can see.
         var available =
-                specs.stream()
-                        .filter(
-                                tool ->
-                                        switch (Action.valueOf(tool.name())) {
-                                            case CHECK_STOCK -> canSelect || hasCandidates;
-                                            case QUOTE_CANDIDATES -> hasCandidates;
-                                            case FINALIZE -> hasResult;
-                                            default -> true;
-                                        })
+                mode.specs.stream()
+                        .filter(tool -> allowed.contains(Action.valueOf(tool.name())))
                         .toList();
         return client.complete(List.copyOf(history), available, remainingMs);
     }
